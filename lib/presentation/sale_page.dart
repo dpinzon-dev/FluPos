@@ -648,7 +648,7 @@ class _SalePageState extends State<SalePage> {
         selected: true,
       ),
       selected: category == id,
-      onSelected: (_) => setState(() => category = id),
+        onSelected: (selected) => setState(() => category = selected ? id : null),
     ),
   );
 

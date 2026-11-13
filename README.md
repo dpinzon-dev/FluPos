@@ -52,7 +52,11 @@ La integración usa el pedido nativo y JSON-2. [Rama saas-19.1](https://github.c
 ## Escanear, imprimir y configurar
 
 - Abre **Escanear código** en Productos y concede acceso a la cámara. El escáner usa el código de barras del catálogo guardado. Aparta el código y vuelve a presentarlo para contar otra unidad.
+- El escáner también está en el Carrito. Arrastra el marco y usa el deslizador para elegir la zona de lectura.
 - Después del cobro, **Imprimir recibo** abre el cuadro de impresión de Android. Puedes usar una impresora disponible para Android o guardar un PDF.
+- Para imprimir sin diálogo, vincula una impresora térmica ESC/POS con Bluetooth clásico en Android y actívala en **Configuración → Impresión directa**. El rollo predeterminado es de 58 mm. Ajusta el ancho en puntos si tu modelo tiene un ancho imprimible diferente.
+- Al imprimir, FluPos espera hasta un segundo para usar la referencia de Odoo. Si sigue pendiente, el recibo lleva el código local. En **Pedidos** puedes buscar por ambos códigos y abrir el pedido de Odoo para reembolsarlo cuando esté confirmado.
+- En **Configuración → Pos Cashier Tools**, el peso por precio permite elegir el incremento en gramos. El predeterminado es 5 g.
 - En **Pedidos → Pedidos de Odoo** puedes consultar los 100 pedidos pagados más recientes de la caja, reimprimir recibos y abrir la factura fiscal cuando ya existe en Odoo. La consulta del historial remoto requiere conexión. Los recibos de ventas hechas en el dispositivo se pueden abrir desde su historial local.
 - **Configuración** permite elegir el tema, la mano dominante, el símbolo de moneda y el idioma de la app. Para añadir un idioma, registra el código en `appLanguages` y añade sus traducciones en `lib/presentation/app_language.dart`.
 - En **Configuración → Pos Cashier Tools → Agregado rápido**, elige un producto existente del catálogo. En el carrito, pulsa **+**, escribe el precio unitario, usa **×** si necesitas cambiar la cantidad y pulsa **+** para añadir la línea. La función respeta la restricción de cambios de precio configurada en Odoo.

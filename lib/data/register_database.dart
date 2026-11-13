@@ -5,13 +5,13 @@ import 'package:flu_pos/domain/pos.dart';
 Future<Database> openRegisterDatabase() async {
   return openDatabase(
     '${await getDatabasesPath()}/flupos.db',
-    version: 6,
+    version: 7,
     onCreate: (db, _) async {
       await db.execute(
         'CREATE TABLE active_orders (config INTEGER PRIMARY KEY, payload TEXT NOT NULL)',
       );
       await db.execute(
-        'CREATE TABLE settings (id INTEGER PRIMARY KEY, theme TEXT, symbol INTEGER, backspace INTEGER, left_handed INTEGER, weight_price INTEGER, language TEXT, quick_products TEXT)',
+        'CREATE TABLE settings (id INTEGER PRIMARY KEY, theme TEXT, symbol INTEGER, backspace INTEGER, left_handed INTEGER, weight_price INTEGER, language TEXT, quick_products TEXT, weight_grams INTEGER, printer TEXT)',
       );
       await db.execute(
         'CREATE TABLE register (id INTEGER PRIMARY KEY, profile TEXT NOT NULL, catalog TEXT NOT NULL)',
@@ -54,6 +54,12 @@ Future<Database> openRegisterDatabase() async {
       if (oldVersion < 6) {
         await db.execute('ALTER TABLE settings ADD COLUMN language TEXT');
         await db.execute('ALTER TABLE settings ADD COLUMN quick_products TEXT');
+      }
+      if (oldVersion < 7) {
+        await db.execute(
+          'ALTER TABLE settings ADD COLUMN weight_grams INTEGER',
+        );
+        await db.execute('ALTER TABLE settings ADD COLUMN printer TEXT');
       }
     },
   );

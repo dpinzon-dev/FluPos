@@ -1,5 +1,11 @@
 # Informe de pruebas
 
+## Escaneo, peso y búsqueda de tickets
+
+Pasaron 16 pruebas de Flutter y el análisis estático. La prueba del queso usa el precio de COP 23,8 por gramo leído en Odoo y reproduce el resultado de 375 g para COP 9.000. En Odoo de pruebas se encontró un pedido existente por su referencia. Una comprobación del estado de la sesión tardó 67 ms en esa red. La confirmación del cobro limita esa consulta a 650 ms y guarda la venta antes de sincronizar.
+
+Se instaló el APK de depuración en el emulador y se comprobó la apertura del escáner desde Carrito, el marco ajustable, el teclado rápido y la solicitud de permiso Bluetooth. La prueba automatizada de impresión confirmó que al vencer un segundo se llama al canal directo con el ancho de 58 mm y el código local. La salida en papel queda pendiente de verificar con una impresora física.
+
 ## Cierre de caja, redondeo y agregado rápido
 
 El 13 de noviembre de 2026 se instaló **FluPos Session Guard** en la base de pruebas LaBase. Tanto desde la consola de Odoo como mediante JSON-2 con el usuario de pruebas, el módulo rechazó un pedido de la sesión cerrada 50 mientras la sesión 51 seguía abierta. Una venta de prueba conservó la sesión 51, la hora de venta enviada y el precio manual. Se revirtió la transacción y se comprobó que la venta de prueba no quedó registrada. Para un recibo histórico, el módulo devolvió COP 39.552 antes de redondear y un ajuste de COP −2.

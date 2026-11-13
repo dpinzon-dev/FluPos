@@ -15,12 +15,20 @@ import io.flutter.plugin.common.MethodChannel
 class MainActivity : FlutterActivity() {
     private var receiptView: WebView? = null
     private var tone: ToneGenerator? = null
+    private val bluetoothPrinter by lazy { BluetoothReceiptPrinter(this) }
 
     override fun configureFlutterEngine(flutterEngine: FlutterEngine) {
         super.configureFlutterEngine(flutterEngine)
         MethodChannel(flutterEngine.dartExecutor.binaryMessenger, "flupos/device")
             .setMethodCallHandler { call, result ->
                 when (call.method) {
+                    "pairedPrinters" -> bluetoothPrinter.paired(result)
+                    "printDirect" -> bluetoothPrinter.print(
+                        call.argument<String>("address").orEmpty(),
+                        call.argument<Int>("width") ?: 384,
+                        call.argument<List<Map<String, Any>>>("lines").orEmpty(),
+                        result
+                    )
                     "open" -> {
                         try {
                             val uri = Uri.parse(call.argument<String>("url") ?: "")
@@ -62,7 +70,13 @@ class MainActivity : FlutterActivity() {
             }
     }
 
+    override fun onRequestPermissionsResult(requestCode: Int, permissions: Array<out String>, grantResults: IntArray) {
+        super.onRequestPermissionsResult(requestCode, permissions, grantResults)
+        bluetoothPrinter.permissionResult(requestCode)
+    }
+
     override fun onDestroy() {
+        bluetoothPrinter.close()
         receiptView?.destroy()
         tone?.release()
         super.onDestroy()

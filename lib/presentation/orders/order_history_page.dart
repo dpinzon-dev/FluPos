@@ -27,14 +27,26 @@ Future<void> openOdoo(
 }
 
 class OrderHistoryPage extends StatefulWidget {
-  const OrderHistoryPage({super.key, required this.register});
+  const OrderHistoryPage({
+    super.key,
+    required this.register,
+    this.ticket,
+    this.localOrder,
+  });
   final Register register;
+  final String? ticket;
+  final PosRecord? localOrder;
   @override
   State<OrderHistoryPage> createState() => _OrderHistoryPageState();
 }
 
 class _OrderHistoryPageState extends State<OrderHistoryPage> {
-  late final orders = Future.sync(widget.register.recentOrders);
+  late final orders = Future.sync(() async {
+    if (widget.localOrder case final order?) {
+      return [await widget.register.findRemoteOrder(order)];
+    }
+    return widget.register.recentOrders(ticket: widget.ticket);
+  });
   late final refundAccess = widget.register.canRefund().then(
     (allowed) => allowed,
     onError: (Object _) => false,
@@ -51,6 +63,7 @@ class _OrderHistoryPageState extends State<OrderHistoryPage> {
             catalog: widget.register.catalog!,
             order: order,
             reference: record['name'] as String,
+            printer: widget.register.printer,
           ),
         ),
       );
@@ -97,8 +110,12 @@ class _OrderHistoryPageState extends State<OrderHistoryPage> {
       if (!mounted) return;
       Navigator.of(context).push(
         MaterialPageRoute<void>(
-          builder: (_) =>
-              ReceiptPage(catalog: widget.register.catalog!, order: order),
+          builder: (_) => ReceiptPage(
+            catalog: widget.register.catalog!,
+            order: order,
+            printer: widget.register.printer,
+            preparePrint: widget.register.ticketForPrint,
+          ),
         ),
       );
     } catch (error) {
@@ -127,7 +144,13 @@ class _OrderHistoryPageState extends State<OrderHistoryPage> {
           }
           if (records.isEmpty) {
             return Center(
-              child: Text(context.tr('No hay pedidos pagados en esta caja.')),
+              child: Text(
+                context.tr(
+                  widget.ticket == null
+                      ? 'No hay pedidos pagados en esta caja.'
+                      : 'No hay tickets de Odoo que coincidan.',
+                ),
+              ),
             );
           }
           return ListView.builder(
@@ -137,6 +160,8 @@ class _OrderHistoryPageState extends State<OrderHistoryPage> {
               final move = relation(record['account_move']);
               final status = widget.register.refundStatus(record['id'] as int);
               return ExpansionTile(
+                initiallyExpanded:
+                    widget.localOrder != null || records.length == 1,
                 title: Text(record['name'] as String),
                 subtitle: Text(
                   [

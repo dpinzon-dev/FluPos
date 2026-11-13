@@ -104,19 +104,22 @@ class _PaymentSheetState extends State<PaymentSheet> {
                 )
               else
                 ListTile(
-                  tileColor: Theme.of(context).colorScheme.primaryContainer,
+                  tileColor: const Color(0xFFFFE08A),
                   shape: RoundedRectangleBorder(
                     borderRadius: BorderRadius.circular(10),
                   ),
                   contentPadding: const EdgeInsets.symmetric(horizontal: 12),
-                  title: Text(context.tr('Cambio')),
+                  title: Text(
+                    context.tr('Cambio'),
+                    style: const TextStyle(color: Color(0xFF412E00)),
+                  ),
                   trailing: Text(
                     catalog.money(
                       roundTo(received - due, catalog.precision),
                       symbol: widget.symbol,
                     ),
                     style: Theme.of(context).textTheme.titleLarge?.copyWith(
-                      color: Theme.of(context).colorScheme.onPrimaryContainer,
+                      color: const Color(0xFF412E00),
                       fontWeight: FontWeight.bold,
                     ),
                   ),

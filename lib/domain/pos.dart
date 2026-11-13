@@ -161,8 +161,10 @@ class Catalog {
     return Quote(lines, roundTo(net, precision), roundTo(tax, precision));
   }
 
-  double grossUnitPrice(PosRecord product, DateTime time) {
-    final price = unitPrice(product, 1, time);
+  double scaleUnitPrice(PosRecord product) =>
+      roundTo(_withTax(product, number(product['lst_price'])), precision);
+
+  double _withTax(PosRecord product, double price) {
     final tax = product['tax'] as PosRecord?;
     return tax?['price_include'] == true
         ? price
@@ -181,6 +183,29 @@ class Catalog {
       rounding['rounding_method'] as String,
     );
   }
+}
+
+double weightPriceStep(PosRecord product, int grams) {
+  final unit = (product['uom_id'] as List?)?.last.toString().toLowerCase();
+  return switch (unit) {
+    'g' || 'gram' || 'grams' || 'gramo' || 'gramos' => grams.toDouble(),
+    'kg' ||
+    'kilogram' ||
+    'kilograms' ||
+    'kilogramo' ||
+    'kilogramos' => grams / 1000,
+    _ =>
+      number(product['uom_rounding']) > 0
+          ? number(product['uom_rounding'])
+          : .001,
+  };
+}
+
+String localTicketCode(String utcDate, int register, Object sequence) {
+  final timestamp = DateTime.parse('${utcDate}Z').toLocal();
+  String two(int value) => value.toString().padLeft(2, '0');
+  return 'C$register-${timestamp.year}${two(timestamp.month)}${two(timestamp.day)}-'
+      '${two(timestamp.hour)}${two(timestamp.minute)}${two(timestamp.second)}-$sequence';
 }
 
 class Quote {

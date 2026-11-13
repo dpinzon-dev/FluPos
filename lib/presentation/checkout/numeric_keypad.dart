@@ -23,9 +23,11 @@ class NumericKeypad extends StatelessWidget {
     super.key,
     required this.bottomKeys,
     required this.onKey,
+    this.keyHeight,
   });
   final List<String> bottomKeys;
   final ValueChanged<String> onKey;
+  final double? keyHeight;
 
   @override
   Widget build(BuildContext context) => Column(
@@ -45,6 +47,14 @@ class NumericKeypad extends StatelessWidget {
                   child: key.isEmpty
                       ? const SizedBox()
                       : OutlinedButton(
+                          style: keyHeight == null
+                              ? null
+                              : OutlinedButton.styleFrom(
+                                  minimumSize: Size(0, keyHeight!),
+                                  padding: EdgeInsets.zero,
+                                  tapTargetSize:
+                                      MaterialTapTargetSize.shrinkWrap,
+                                ),
                           onPressed: () => onKey(key),
                           child: Text(key),
                         ),

@@ -41,6 +41,10 @@ class Register extends ChangeNotifier {
   bool backspace = false;
   bool leftHanded = false;
   bool weightByPrice = false;
+  int weightGrams = 5;
+  PosRecord printer = {};
+  Future<void>? _syncInProgress;
+  final _printingTickets = <String, Completer<PosRecord>>{};
   String language = 'es';
   Map<String, dynamic> _quickProducts = {};
   List<QuickSaleLine> get quickItems => activeOrder.quickItems;
@@ -81,6 +85,8 @@ class Register extends ChangeNotifier {
     backspace = settings?['backspace'] == 1;
     leftHanded = settings?['left_handed'] == 1;
     weightByPrice = settings?['weight_price'] == 1;
+    weightGrams = settings?['weight_grams'] as int? ?? 5;
+    printer = jsonDecode(settings?['printer'] as String? ?? '{}') as PosRecord;
     language = settings?['language'] as String? ?? 'es';
     _quickProducts =
         jsonDecode(settings?['quick_products'] as String? ?? '{}') as PosRecord;
@@ -124,12 +130,59 @@ class Register extends ChangeNotifier {
 
   String money(num value) => catalog!.money(value, symbol: showCurrencySymbol);
 
-  Future<List<PosRecord>> recentOrders() {
+  Future<List<PosRecord>> recentOrders({String? ticket}) {
     final odoo = _odoo;
     if (odoo == null) {
       throw const OdooError('Inicia sesión para consultar pedidos en Odoo.');
     }
-    return odoo.recentOrders(catalog!);
+    return odoo.recentOrders(catalog!, ticket: ticket);
+  }
+
+  Future<PosRecord> findRemoteOrder(PosRecord order) async {
+    final odoo = _odoo;
+    if (odoo == null) {
+      throw const OdooError('Inicia sesión para consultar pedidos en Odoo.');
+    }
+    final matches = await odoo.recentOrders(
+      catalog!,
+      uuid: order['uuid'] as String,
+    );
+    return matches.singleOrNull ??
+        (throw const OdooError(
+          'El ticket todavía no está confirmado en Odoo.',
+        ));
+  }
+
+  Future<PosRecord> ticketForPrint(PosRecord order) async {
+    if (order['id'] is int || order['pos_reference'] is String) return order;
+    final uuid = order['uuid'] as String;
+    final updated = await _db.query(
+      'outbox',
+      where: 'uuid = ?',
+      whereArgs: [uuid],
+    );
+    if (updated.isEmpty || updated.single['blocked'] == 2) return order;
+    if (updated.single['remote'] != null) {
+      return {
+        ...order,
+        ...jsonDecode(updated.single['payload'] as String) as PosRecord,
+      };
+    }
+    final waiter = _printingTickets.putIfAbsent(uuid, Completer<PosRecord>.new);
+    unawaited(() async {
+      await sync(preferredUuid: uuid);
+      if (!waiter.isCompleted && _printingTickets[uuid] == waiter) {
+        await sync(preferredUuid: uuid);
+      }
+    }());
+    try {
+      return await waiter.future.timeout(
+        const Duration(milliseconds: 900),
+        onTimeout: () => order,
+      );
+    } finally {
+      if (_printingTickets[uuid] == waiter) _printingTickets.remove(uuid);
+    }
   }
 
   Future<PosRecord> remoteReceipt(PosRecord order) async {
@@ -185,12 +238,9 @@ class Register extends ChangeNotifier {
         const uuid = Uuid();
         final date = odooDate(DateTime.now());
         order = cashRefundOrder(current, original, id, date, uuid.v4);
-        await _db.insert('outbox', {
-          'config': current.config,
-          'uuid': order['uuid'],
-          'date': date,
-          'payload': jsonEncode(order),
-        });
+        await _db.transaction(
+          (transaction) => _enqueue(transaction, current, order),
+        );
         await _loadHistory();
       } finally {
         busy = false;
@@ -204,7 +254,7 @@ class Register extends ChangeNotifier {
           'Devolución pendiente de confirmar en Odoo. Consulta Pedidos antes de entregar el efectivo.',
         );
       }
-      return order;
+      return saved['order'] as PosRecord;
     } finally {
       refundingOrderId = null;
       notifyListeners();
@@ -217,6 +267,8 @@ class Register extends ChangeNotifier {
     bool? eraseDigit,
     bool? left,
     bool? weightPrice,
+    int? weightPrecision,
+    PosRecord? printSettings,
     String? locale,
     PosRecord? quickProduct,
   }) async {
@@ -225,6 +277,8 @@ class Register extends ChangeNotifier {
     backspace = eraseDigit ?? backspace;
     leftHanded = left ?? leftHanded;
     weightByPrice = weightPrice ?? weightByPrice;
+    weightGrams = weightPrecision ?? weightGrams;
+    printer = printSettings ?? printer;
     language = locale ?? language;
     if (quickProduct != null) {
       final key = '${catalog!.config}';
@@ -242,6 +296,8 @@ class Register extends ChangeNotifier {
       'backspace': backspace ? 1 : 0,
       'left_handed': leftHanded ? 1 : 0,
       'weight_price': weightByPrice ? 1 : 0,
+      'weight_grams': weightGrams,
+      'printer': jsonEncode(printer),
       'language': language,
       'quick_products': jsonEncode(_quickProducts),
     }, conflictAlgorithm: ConflictAlgorithm.replace);
@@ -387,15 +443,45 @@ class Register extends ChangeNotifier {
   Future<void> _loadHistory() async {
     history =
         (await _db.query(
-              'outbox',
-              where: 'config = ?',
-              whereArgs: [catalog?.config],
-              orderBy: 'date DESC, rowid DESC',
-            ))
-            .map(
-              (row) => {...row, 'order': jsonDecode(row['payload'] as String)},
-            )
-            .toList();
+          'outbox',
+          columns: ['rowid AS ticket_sequence', '*'],
+          where: 'config = ?',
+          whereArgs: [catalog?.config],
+          orderBy: 'date DESC, rowid DESC',
+        )).map((row) {
+          final order = jsonDecode(row['payload'] as String) as PosRecord;
+          order['receipt_local_code'] ??= localTicketCode(
+            row['date'] as String,
+            row['config'] as int,
+            row['ticket_sequence']!,
+          );
+          return {...row, 'order': order};
+        }).toList();
+  }
+
+  Future<void> _enqueue(
+    DatabaseExecutor db,
+    Catalog current,
+    PosRecord order,
+  ) async {
+    final date = order['date_order'] as String;
+    final sequence = await db.insert('outbox', {
+      'config': current.config,
+      'uuid': order['uuid'],
+      'date': date,
+      'payload': jsonEncode(order),
+    });
+    order['receipt_local_code'] = localTicketCode(
+      date,
+      current.config,
+      sequence,
+    );
+    await db.update(
+      'outbox',
+      {'payload': jsonEncode(order)},
+      where: 'uuid = ?',
+      whereArgs: [order['uuid']],
+    );
   }
 
   void quantity(int id, int delta) {
@@ -468,19 +554,12 @@ class Register extends ChangeNotifier {
       final odoo = _odoo;
       if (odoo != null) {
         try {
-          final state = await odoo.sessionState(
-            snapshot.session,
-            snapshot.config,
-            snapshot.company,
-          );
+          final state = await odoo
+              .sessionState(snapshot.session, snapshot.config, snapshot.company)
+              .timeout(const Duration(milliseconds: 650));
           if (state != 'opened') {
             await _setSessionClosed(snapshot, true);
             throw const SessionClosed();
-          }
-          if (!await odoo.canCreateOrders(snapshot.company)) {
-            throw const OdooError(
-              'Tu usuario de Odoo no tiene permisos para registrar ventas.',
-            );
           }
         } on SocketException {
           connected = false;
@@ -510,12 +589,7 @@ class Register extends ChangeNotifier {
       final replacement = ActiveOrder(activeOrders.last.id + 1);
       next.add(replacement);
       await _db.transaction((transaction) async {
-        await transaction.insert('outbox', {
-          'config': snapshot.config,
-          'uuid': order['uuid'],
-          'date': order['date_order'],
-          'payload': jsonEncode(order),
-        });
+        await _enqueue(transaction, snapshot, order);
         await _saveActiveOrders(
           transaction,
           snapshot.config,
@@ -525,12 +599,34 @@ class Register extends ChangeNotifier {
       });
       activeOrders = next;
       activeOrderId = replacement.id;
-      await _loadHistory();
+      history = [
+        {
+          'uuid': order['uuid'],
+          'date': order['date_order'],
+          'config': snapshot.config,
+          'blocked': 0,
+          'order': order,
+        },
+        ...history,
+      ];
     } finally {
       saving = false;
       notifyListeners();
     }
-    unawaited(sync());
+    final uuid = order['uuid'] as String;
+    final alreadyRunning = _syncInProgress;
+    if (alreadyRunning == null) {
+      unawaited(sync(preferredUuid: uuid));
+    } else {
+      unawaited(
+        alreadyRunning.then((_) {
+          final row = history.where((row) => row['uuid'] == uuid).firstOrNull;
+          if (row?['remote'] == null && row?['blocked'] == 0) {
+            return sync(preferredUuid: uuid);
+          }
+        }),
+      );
+    }
     return order;
   }
 
@@ -546,7 +642,25 @@ class Register extends ChangeNotifier {
     notifyListeners();
   }
 
-  Future<void> sync({bool refresh = false, bool retry = false}) async {
+  Future<void> sync({
+    bool refresh = false,
+    bool retry = false,
+    String? preferredUuid,
+  }) {
+    if (_syncInProgress case final running?) return running;
+    final job = _runSync(
+      refresh: refresh,
+      retry: retry,
+      preferredUuid: preferredUuid,
+    );
+    return _syncInProgress = job.whenComplete(() => _syncInProgress = null);
+  }
+
+  Future<void> _runSync({
+    required bool refresh,
+    required bool retry,
+    String? preferredUuid,
+  }) async {
     final odoo = _odoo;
     final current = catalog;
     if (odoo == null || current == null || busy) {
@@ -570,12 +684,14 @@ class Register extends ChangeNotifier {
           whereArgs: [current.config],
         );
       }
-      final queue = await _db.query(
+      final queue = (await _db.query(
         'outbox',
         where: 'remote IS NULL AND blocked IN (0, 1) AND config = ?',
         whereArgs: [current.config],
         orderBy: 'date, rowid',
-      );
+      )).toList();
+      final preferred = queue.indexWhere((row) => row['uuid'] == preferredUuid);
+      if (preferred > 0) queue.insert(0, queue.removeAt(preferred));
       var guardMissing = false;
       for (final row in queue) {
         final order = jsonDecode(row['payload'] as String) as PosRecord;
@@ -585,22 +701,29 @@ class Register extends ChangeNotifier {
             current.config,
             current.precision,
             reviewOnly: row['blocked'] == 1,
+            knownSessionState: order['session_id'] == current.session
+                ? state
+                : null,
           );
           if (remote == null) continue;
+          final saved = {
+            ...order,
+            'pos_reference': remote['pos_reference'],
+            'receipt_remote_name': remote['name'],
+            'user_id': remote['user_id'],
+          };
           await _db.update(
             'outbox',
             {
               'remote': remote['name'],
               'error': null,
-              'payload': jsonEncode({
-                ...order,
-                'pos_reference': remote['pos_reference'],
-                'user_id': remote['user_id'],
-              }),
+              'payload': jsonEncode(saved),
             },
             where: 'uuid = ?',
             whereArgs: [row['uuid']],
           );
+          final waiter = _printingTickets[order['uuid']];
+          if (waiter != null && !waiter.isCompleted) waiter.complete(saved);
           connected = true;
           status = 'Ventas sincronizadas';
         } on SessionClosed {

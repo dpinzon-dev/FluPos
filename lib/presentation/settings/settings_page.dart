@@ -2,10 +2,43 @@ import 'package:flutter/material.dart';
 import 'package:flu_pos/application/register.dart';
 import 'package:flu_pos/domain/pos.dart';
 import 'package:flu_pos/presentation/app_language.dart';
+import 'package:flu_pos/presentation/settings/printer_settings.dart';
 
 class SettingsPage extends StatelessWidget {
   const SettingsPage({super.key, required this.register});
   final Register register;
+
+  Future<void> editPrecision(BuildContext context) async {
+    var grams = register.weightGrams;
+    final value = await showDialog<int>(
+      context: context,
+      builder: (context) => StatefulBuilder(
+        builder: (context, update) => AlertDialog(
+          title: Text(context.tr('Aproximar peso cada')),
+          content: TextFormField(
+            initialValue: '$grams',
+            keyboardType: TextInputType.number,
+            decoration: const InputDecoration(suffixText: 'g'),
+            onChanged: (value) =>
+                update(() => grams = int.tryParse(value.trim()) ?? 0),
+          ),
+          actions: [
+            TextButton(
+              onPressed: () => Navigator.pop(context),
+              child: Text(context.tr('Cancelar')),
+            ),
+            FilledButton(
+              onPressed: grams > 0 && grams <= 1000
+                  ? () => Navigator.pop(context, grams)
+                  : null,
+              child: Text(context.tr('Aceptar')),
+            ),
+          ],
+        ),
+      ),
+    );
+    if (value != null) await register.saveSettings(weightPrecision: value);
+  }
 
   Future<void> pickProduct(BuildContext context) async {
     var query = '';
@@ -145,6 +178,7 @@ class SettingsPage extends StatelessWidget {
               onChanged: (language) => register.saveSettings(locale: language),
             ),
           ),
+          PrinterSettings(register: register),
           const Divider(),
           const ListTile(title: Text('Pos Cashier Tools')),
           SwitchListTile(
@@ -154,6 +188,12 @@ class SettingsPage extends StatelessWidget {
             ),
             value: register.weightByPrice,
             onChanged: (value) => register.saveSettings(weightPrice: value),
+          ),
+          ListTile(
+            title: Text(context.tr('Aproximar peso cada')),
+            subtitle: Text('${register.weightGrams} g'),
+            trailing: const Icon(Icons.edit_outlined),
+            onTap: () => editPrecision(context),
           ),
           ListTile(
             title: Text(context.tr('Agregado rápido')),

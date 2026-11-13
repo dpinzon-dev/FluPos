@@ -26,6 +26,7 @@ class _SalePageState extends State<SalePage> {
   int tab = 0;
   int? category;
   String search = '';
+  String ticketSearch = '';
   final searchController = TextEditingController();
   Register get register => widget.register;
   Catalog get catalog => register.catalog!;
@@ -70,6 +71,8 @@ class _SalePageState extends State<SalePage> {
           cashPayment: cashPayment,
           onNewOrder: confirmation ? () => setState(() => tab = 0) : null,
           symbol: register.showCurrencySymbol,
+          printer: register.printer,
+          preparePrint: register.ticketForPrint,
         ),
       ),
     );
@@ -140,15 +143,12 @@ class _SalePageState extends State<SalePage> {
     final current = register.cart[id];
     final now = DateTime.now();
     final rounding = number(product['uom_rounding']);
-    final inGrams = ['g', 'gramo', 'gramos'].contains(unit.toLowerCase());
-    final increment = rounding > 0 ? rounding : (inGrams ? 1.0 : .001);
-    final priceIncrement = increment > (inGrams ? 5 : .005)
-        ? increment
-        : (inGrams ? 5.0 : .005);
+    final increment = rounding > 0 ? rounding : weightPriceStep(product, 1);
+    final priceIncrement = weightPriceStep(product, register.weightGrams);
     double weight(double value) => byPrice
         ? weightForPrice(
             value,
-            snapshot.grossUnitPrice(product, now),
+            snapshot.scaleUnitPrice(product),
             priceIncrement,
           )
         : roundTo(value, increment);
@@ -289,6 +289,7 @@ class _SalePageState extends State<SalePage> {
   }
 
   Future<void> pay() async {
+    if (register.saving) return;
     final snapshot = catalog;
     final time = DateTime.now();
     final partner = register.customer?['id'] as int?;
@@ -326,6 +327,22 @@ class _SalePageState extends State<SalePage> {
       if (mounted) message(error);
     }
   }
+
+  Widget scannerButton() => IconButton(
+    tooltip: context.tr('Escanear código'),
+    icon: const Icon(Icons.qr_code_scanner),
+    onPressed: register.saving
+        ? null
+        : () => Navigator.of(context).push(
+            MaterialPageRoute<void>(
+              builder: (_) => ScannerPage(
+                register: register,
+                onWeightedProduct: (product) =>
+                    editWeight(product, adding: true),
+              ),
+            ),
+          ),
+  );
 
   @override
   Widget build(BuildContext context) {
@@ -517,19 +534,7 @@ class _SalePageState extends State<SalePage> {
             scrollDirection: Axis.horizontal,
             child: Row(
               children: [
-                IconButton(
-                  tooltip: context.tr('Escanear código'),
-                  icon: const Icon(Icons.qr_code_scanner),
-                  onPressed: () => Navigator.of(context).push(
-                    MaterialPageRoute<void>(
-                      builder: (_) => ScannerPage(
-                        register: register,
-                        onWeightedProduct: (product) =>
-                            editWeight(product, adding: true),
-                      ),
-                    ),
-                  ),
-                ),
+                scannerButton(),
                 categoryChip(context.tr('Todos'), null),
                 for (final row in catalog.categories)
                   categoryChip(
@@ -648,7 +653,7 @@ class _SalePageState extends State<SalePage> {
         selected: true,
       ),
       selected: category == id,
-        onSelected: (selected) => setState(() => category = selected ? id : null),
+      onSelected: (selected) => setState(() => category = selected ? id : null),
     ),
   );
 
@@ -699,14 +704,22 @@ class _SalePageState extends State<SalePage> {
     }
     return Column(
       children: [
-        ListTile(
-          leading: const Icon(Icons.person_outline),
-          title: Text(
-            register.customer?['name'] as String? ??
-                context.tr('Seleccionar cliente'),
-          ),
-          trailing: const Icon(Icons.chevron_right),
-          onTap: register.saving ? null : customers,
+        Row(
+          children: [
+            if (register.leftHanded) scannerButton(),
+            Expanded(
+              child: ListTile(
+                leading: const Icon(Icons.person_outline),
+                title: Text(
+                  register.customer?['name'] as String? ??
+                      context.tr('Seleccionar cliente'),
+                ),
+                trailing: const Icon(Icons.chevron_right),
+                onTap: register.saving ? null : customers,
+              ),
+            ),
+            if (!register.leftHanded) scannerButton(),
+          ],
         ),
         Expanded(
           child: Stack(
@@ -904,108 +917,167 @@ class _SalePageState extends State<SalePage> {
     );
   }
 
-  Widget orders() => Column(
-    children: [
-      Padding(
-        padding: const EdgeInsets.fromLTRB(16, 8, 16, 8),
-        child: Row(
-          mainAxisAlignment: MainAxisAlignment.spaceBetween,
-          children: [
-            Text(
-              context
-                  .tr('{count} pendientes')
-                  .replaceFirst('{count}', '${register.pending}'),
+  Widget orders() {
+    final query = ticketSearch.trim().toLowerCase();
+    final matching = register.history.where((row) {
+      final order = row['order'] as PosRecord;
+      return [
+        order['receipt_local_code'],
+        order['pos_reference'],
+        row['remote'],
+        row['uuid'],
+      ].whereType<String>().any((code) => code.toLowerCase().contains(query));
+    }).toList();
+    return Column(
+      children: [
+        Padding(
+          padding: const EdgeInsets.fromLTRB(16, 8, 16, 0),
+          child: TextFormField(
+            initialValue: ticketSearch,
+            onChanged: (value) => setState(() => ticketSearch = value),
+            decoration: InputDecoration(
+              labelText: context.tr('Buscar por número de ticket'),
+              prefixIcon: const Icon(Icons.search),
             ),
-            OutlinedButton.icon(
-              onPressed: register.busy
-                  ? null
-                  : () => register.sync(retry: true),
-              icon: const Icon(Icons.sync),
-              label: Text(context.tr('Sincronizar')),
-            ),
-          ],
-        ),
-      ),
-      TextButton.icon(
-        onPressed: () => Navigator.of(context).push(
-          MaterialPageRoute<void>(
-            builder: (_) => OrderHistoryPage(register: register),
           ),
         ),
-        icon: const Icon(Icons.history),
-        label: Text(context.tr('Pedidos de Odoo')),
-      ),
-      Expanded(
-        child: register.history.isEmpty
-            ? Center(child: Text(context.tr('Todavía no hay ventas.')))
-            : ListView.separated(
-                padding: const EdgeInsets.symmetric(horizontal: 16),
-                itemCount: register.history.length,
-                separatorBuilder: (_, _) => const SizedBox(height: 8),
-                itemBuilder: (context, index) {
-                  final row = register.history[index];
-                  final order = row['order'] as PosRecord;
-                  final state = row['remote'] != null
-                      ? 'Sincronizado'
-                      : row['blocked'] == 2
-                      ? 'Sin sincronizar · Solo local'
-                      : row['blocked'] == 1
-                      ? 'Revisar'
-                      : 'Pendiente';
-                  final date = DateTime.parse('${row['date']}Z').toLocal();
-                  return Card(
-                    child: ExpansionTile(
-                      leading: Icon(
-                        row['remote'] == null
-                            ? Icons.schedule
-                            : Icons.check_circle_outline,
-                      ),
-                      title: Text(
-                        row['remote'] as String? ??
-                            register.money(number(order['amount_paid'])),
-                      ),
-                      subtitle: Text(
-                        '${context.tr(state)} · ${MaterialLocalizations.of(context).formatShortDate(date)} '
-                        '${MaterialLocalizations.of(context).formatTimeOfDay(TimeOfDay.fromDateTime(date))}',
-                      ),
-                      children: [
-                        TextButton.icon(
-                          onPressed: () => showReceipt(
-                            order,
-                            reference: row['remote'] as String?,
-                          ),
-                          icon: const Icon(Icons.receipt_long_outlined),
-                          label: Text(context.tr('Ver e imprimir recibo')),
+        Padding(
+          padding: const EdgeInsets.fromLTRB(16, 8, 16, 8),
+          child: Row(
+            mainAxisAlignment: MainAxisAlignment.spaceBetween,
+            children: [
+              Text(
+                context
+                    .tr('{count} pendientes')
+                    .replaceFirst('{count}', '${register.pending}'),
+              ),
+              OutlinedButton.icon(
+                onPressed: register.busy
+                    ? null
+                    : () => register.sync(retry: true),
+                icon: const Icon(Icons.sync),
+                label: Text(context.tr('Sincronizar')),
+              ),
+            ],
+          ),
+        ),
+        TextButton.icon(
+          onPressed: () => Navigator.of(context).push(
+            MaterialPageRoute<void>(
+              builder: (_) => OrderHistoryPage(
+                register: register,
+                ticket: query.isEmpty ? null : ticketSearch.trim(),
+              ),
+            ),
+          ),
+          icon: const Icon(Icons.history),
+          label: Text(
+            context.tr(
+              query.isEmpty ? 'Pedidos de Odoo' : 'Buscar ticket en Odoo',
+            ),
+          ),
+        ),
+        Expanded(
+          child: matching.isEmpty
+              ? Center(
+                  child: Text(
+                    context.tr(
+                      query.isEmpty
+                          ? 'Todavía no hay ventas.'
+                          : 'No hay tickets locales que coincidan.',
+                    ),
+                  ),
+                )
+              : ListView.separated(
+                  padding: const EdgeInsets.symmetric(horizontal: 16),
+                  itemCount: matching.length,
+                  separatorBuilder: (_, _) => const SizedBox(height: 8),
+                  itemBuilder: (context, index) {
+                    final row = matching[index];
+                    final order = row['order'] as PosRecord;
+                    final remoteCode = order['pos_reference'] is String
+                        ? order['pos_reference'] as String
+                        : row['remote'] as String?;
+                    final localCode = order['receipt_local_code'] as String;
+                    final state = row['remote'] != null
+                        ? 'Sincronizado'
+                        : row['blocked'] == 2
+                        ? 'Sin sincronizar · Solo local'
+                        : row['blocked'] == 1
+                        ? 'Revisar'
+                        : 'Pendiente';
+                    final date = DateTime.parse('${row['date']}Z').toLocal();
+                    return Card(
+                      child: ExpansionTile(
+                        leading: Icon(
+                          row['remote'] == null
+                              ? Icons.schedule
+                              : Icons.check_circle_outline,
                         ),
-                        for (final command in order['lines'] as List)
+                        title: Text(remoteCode ?? localCode),
+                        subtitle: Text(
+                          '${context.tr(state)} · ${MaterialLocalizations.of(context).formatShortDate(date)} '
+                          '${MaterialLocalizations.of(context).formatTimeOfDay(TimeOfDay.fromDateTime(date))}'
+                          '${remoteCode != null ? '\n$localCode' : ''}',
+                        ),
+                        children: [
+                          TextButton.icon(
+                            onPressed: () => showReceipt(
+                              order,
+                              reference: row['remote'] as String?,
+                            ),
+                            icon: const Icon(Icons.receipt_long_outlined),
+                            label: Text(context.tr('Ver e imprimir recibo')),
+                          ),
+                          if (row['blocked'] != 2 &&
+                              number(order['amount_paid']) > 0)
+                            TextButton.icon(
+                              onPressed: () => Navigator.of(context).push(
+                                MaterialPageRoute<void>(
+                                  builder: (_) => OrderHistoryPage(
+                                    register: register,
+                                    localOrder: order,
+                                  ),
+                                ),
+                              ),
+                              icon: const Icon(Icons.undo),
+                              label: Text(
+                                context.tr('Consultar o reembolsar en Odoo'),
+                              ),
+                            ),
+                          for (final command in order['lines'] as List)
+                            ListTile(
+                              dense: true,
+                              title: Text(
+                                '${command[2]['qty']} × ${command[2]['full_product_name']}',
+                              ),
+                            ),
                           ListTile(
                             dense: true,
                             title: Text(
-                              '${command[2]['qty']} × ${command[2]['full_product_name']}',
+                              context
+                                  .tr('Cobrado {amount}')
+                                  .replaceFirst(
+                                    '{amount}',
+                                    register.money(
+                                      number(order['amount_paid']),
+                                    ),
+                                  ),
+                            ),
+                            subtitle: Text(
+                              context.tr(
+                                row['error'] as String? ??
+                                    row['uuid'] as String,
+                              ),
                             ),
                           ),
-                        ListTile(
-                          dense: true,
-                          title: Text(
-                            context
-                                .tr('Cobrado {amount}')
-                                .replaceFirst(
-                                  '{amount}',
-                                  register.money(number(order['amount_paid'])),
-                                ),
-                          ),
-                          subtitle: Text(
-                            context.tr(
-                              row['error'] as String? ?? row['uuid'] as String,
-                            ),
-                          ),
-                        ),
-                      ],
-                    ),
-                  );
-                },
-              ),
-      ),
-    ],
-  );
+                        ],
+                      ),
+                    );
+                  },
+                ),
+        ),
+      ],
+    );
+  }
 }

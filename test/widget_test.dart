@@ -8,6 +8,7 @@ import 'package:flu_pos/application/register.dart';
 import 'package:flu_pos/data/odoo.dart';
 import 'package:flu_pos/presentation/catalog/product_tile_assets.dart';
 import 'package:flu_pos/presentation/checkout/quick_add_sheet.dart';
+import 'package:flu_pos/presentation/settings/printer_settings.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_localizations/flutter_localizations.dart';
 
@@ -81,6 +82,105 @@ class ClosingOdoo extends Odoo {
 }
 
 void main() {
+  testWidgets(
+    'los ajustes explican cómo actualizar si falta el canal de impresión',
+    (tester) async {
+      final register = Register();
+      addTearDown(register.dispose);
+      const channel = MethodChannel('flupos/device');
+      final messenger =
+          TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger;
+      final calls = <String>[];
+      messenger.setMockMethodCallHandler(channel, (call) async {
+        calls.add(call.method);
+        throw MissingPluginException();
+      });
+      addTearDown(() => messenger.setMockMethodCallHandler(channel, null));
+      await tester.pumpWidget(
+        MaterialApp(
+          locale: const Locale('es'),
+          supportedLocales: const [Locale('es')],
+          localizationsDelegates: GlobalMaterialLocalizations.delegates,
+          home: Scaffold(body: PrinterSettings(register: register)),
+        ),
+      );
+      await tester.tap(find.byType(Switch));
+      await tester.pump();
+      await tester.pump(const Duration(milliseconds: 300));
+      expect(calls, ['pairedPrinters']);
+      expect(find.text(printerComponentUnavailable), findsOneWidget);
+      expect(register.printer, isEmpty);
+      expect(tester.takeException(), isNull);
+    },
+  );
+
+  test('9000 COP de queso a 23,8 por gramo da 375 g con precisión de 5 g', () {
+    final cheese = <String, dynamic>{
+      'lst_price': 23.8,
+      'uom_id': [15, 'g'],
+      'uom_rounding': .001,
+    };
+    final price = fixture.scaleUnitPrice(cheese);
+    expect(price, 24);
+    expect(weightForPrice(9000, price, weightPriceStep(cheese, 5)), 375);
+    expect(weightPriceStep(cheese, 2), 2);
+    expect(
+      weightPriceStep({
+        'uom_id': [16, 'kg'],
+      }, 2),
+      .002,
+    );
+  });
+
+  testWidgets(
+    'el ticket directo usa Bluetooth y recurre al código local al vencer un segundo',
+    (tester) async {
+      final methods = <MethodCall>[];
+      const channel = MethodChannel('flupos/device');
+      final messenger =
+          TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger;
+      messenger.setMockMethodCallHandler(channel, (call) async {
+        methods.add(call);
+        return null;
+      });
+      addTearDown(() => messenger.setMockMethodCallHandler(channel, null));
+      final code = localTicketCode(odooDate(time), 1, 3);
+      await tester.pumpWidget(
+        MaterialApp(
+          locale: const Locale('es'),
+          supportedLocales: const [Locale('es')],
+          localizationsDelegates: GlobalMaterialLocalizations.delegates,
+          home: ReceiptPage(
+            catalog: Catalog({...fixture.data, 'name': 'Caja'}),
+            order: {
+              'uuid': 'uuid-local',
+              'date_order': odooDate(time),
+              'receipt_local_code': code,
+              'lines': [],
+            },
+            printer: const {'direct': true, 'address': '00:11:22:33:44:55'},
+            preparePrint: (order) async {
+              await Future<void>.delayed(const Duration(seconds: 2));
+              return {...order, 'pos_reference': 'POS-50'};
+            },
+          ),
+        ),
+      );
+      await tester.tap(find.text('Imprimir recibo'));
+      await tester.pump(const Duration(milliseconds: 999));
+      expect(methods, isEmpty);
+      await tester.pump(const Duration(milliseconds: 2));
+      expect(methods.single.method, 'printDirect');
+      final args = methods.single.arguments as Map;
+      expect(args['width'], 384);
+      expect(
+        (args['lines'] as List).any((line) => line['text'] == 'Ticket $code'),
+        true,
+      );
+      await tester.pump(const Duration(seconds: 1));
+    },
+  );
+
   test(
     'el envío conserva caja y fecha y no reintenta una sesión cerrada',
     () async {

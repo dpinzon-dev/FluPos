@@ -177,5 +177,33 @@ const _translations = {
     'Odoo no respondió a tiempo': 'Odoo did not respond in time',
     'Vuelve a iniciar sesión para sincronizar': 'Sign in again to sync',
     'Cobrado {amount}': 'Paid {amount}',
+    'Arrastra el marco para mover la zona de escaneo':
+        'Drag the frame to move the scan area',
+    'Impresión directa': 'Direct printing',
+    'La impresión requiere el APK actualizado de FluPos para Android. Si estás depurando, detén la app y vuelve a ejecutarla.':
+        'Printing requires the latest FluPos Android APK. If debugging, stop the app and run it again.',
+    'Impresora térmica Bluetooth ESC/POS': 'ESC/POS Bluetooth thermal printer',
+    'Impresoras vinculadas': 'Paired printers',
+    'Vincula la impresora en los ajustes Bluetooth de Android.':
+        'Pair the printer in Android Bluetooth settings.',
+    'Impresora Bluetooth': 'Bluetooth printer',
+    'Ancho del papel': 'Paper width',
+    'Ancho imprimible': 'Printable width',
+    'Ajusta los puntos según tu impresora':
+        'Set the number of dots for your printer',
+    'Activa Bluetooth en Android.': 'Turn on Bluetooth in Android.',
+    'Permite el acceso a dispositivos cercanos.':
+        'Allow access to nearby devices.',
+    'No se pudo enviar el recibo a la impresora Bluetooth.':
+        'Could not send the receipt to the Bluetooth printer.',
+    'Aproximar peso cada': 'Round weight to increments of',
+    'Borrar todo el precio': 'Clear the price',
+    'Buscar por número de ticket': 'Search by receipt number',
+    'Buscar ticket en Odoo': 'Find receipt in Odoo',
+    'No hay tickets locales que coincidan.': 'No matching local receipts.',
+    'No hay tickets de Odoo que coincidan.': 'No matching Odoo receipts.',
+    'Consultar o reembolsar en Odoo': 'View or refund in Odoo',
+    'El ticket todavía no está confirmado en Odoo.':
+        'Odoo has not confirmed this receipt yet.',
   },
 };

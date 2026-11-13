@@ -4,7 +4,9 @@ import 'package:flutter/services.dart';
 import 'package:flu_pos/domain/pos.dart';
 import 'package:flu_pos/presentation/app_language.dart';
 
-class ReceiptPage extends StatelessWidget {
+import 'package:flu_pos/presentation/settings/printer_settings.dart';
+
+class ReceiptPage extends StatefulWidget {
   const ReceiptPage({
     super.key,
     required this.catalog,
@@ -14,6 +16,8 @@ class ReceiptPage extends StatelessWidget {
     this.cashPayment = false,
     this.onNewOrder,
     this.symbol = false,
+    this.preparePrint,
+    this.printer = const {},
   });
   final Catalog catalog;
   final PosRecord order;
@@ -23,6 +27,23 @@ class ReceiptPage extends StatelessWidget {
   final VoidCallback? onNewOrder;
   final bool symbol;
 
+  final Future<PosRecord> Function(PosRecord)? preparePrint;
+  final PosRecord printer;
+
+  @override
+  State<ReceiptPage> createState() => _ReceiptPageState();
+}
+
+class _ReceiptPageState extends State<ReceiptPage> {
+  PosRecord? updatedOrder;
+  bool printing = false;
+  Catalog get catalog => widget.catalog;
+  PosRecord get order => updatedOrder ?? widget.order;
+  String? get reference => widget.reference;
+  bool get confirmation => widget.confirmation;
+  bool get cashPayment => widget.cashPayment;
+  bool get symbol => widget.symbol;
+  VoidCallback? get onNewOrder => widget.onNewOrder;
   String money(num value) => catalog.money(value, symbol: symbol);
 
   PosRecord get company => catalog.data['receipt_company'] as PosRecord? ?? {};
@@ -83,7 +104,10 @@ class ReceiptPage extends StatelessWidget {
 
   String get receiptNumber => order['pos_reference'] is String
       ? order['pos_reference'] as String
-      : reference ?? (order['uuid'] as String);
+      : order['receipt_remote_name'] as String? ??
+            reference ??
+            order['receipt_local_code'] as String? ??
+            (order['uuid'] as String);
 
   String receiptDate(BuildContext context) {
     final date = DateTime.tryParse("${order['date_order']}Z")?.toLocal();
@@ -144,23 +168,79 @@ ${cashier is String ? '<p>${e(context.tr('Atendido por'))} ${e(cashier)}</p>' : 
   }
 
   Future<void> printReceipt(BuildContext context) async {
+    if (printing) return;
+    setState(() => printing = true);
+    final before = order;
     try {
-      await const MethodChannel(
-        'flupos/device',
-      ).invokeMethod<void>('print', {'html': printHtml(context)});
-    } on PlatformException {
+      PosRecord? fresh;
+      try {
+        fresh = await widget.preparePrint
+            ?.call(before)
+            .timeout(const Duration(seconds: 1), onTimeout: () => before);
+      } on Exception {
+        fresh = before;
+      }
+      if (!context.mounted) return;
+      if (fresh != null) setState(() => updatedOrder = fresh);
+      const channel = MethodChannel('flupos/device');
+      final printer = widget.printer;
+      if (printer['direct'] == true) {
+        await channel.invokeMethod<void>('printDirect', {
+          'address': printer['address'],
+          'width': printer['dots'] ?? printerWidths[printer['paper'] ?? 58],
+          'lines': directLines(context),
+        });
+      } else {
+        await channel.invokeMethod<void>('print', {'html': printHtml(context)});
+      }
+    } on PlatformException catch (error) {
       if (context.mounted) {
         ScaffoldMessenger.of(context).showSnackBar(
           SnackBar(
             content: Text(
-              context.tr('No se pudo abrir la impresión de Android.'),
+              widget.printer['direct'] == true
+                  ? printerError(context, error)
+                  : context.tr('No se pudo abrir la impresión de Android.'),
             ),
           ),
         );
       }
+    } on MissingPluginException {
+      if (context.mounted) {
+        ScaffoldMessenger.of(context).showSnackBar(
+          SnackBar(content: Text(context.tr(printerComponentUnavailable))),
+        );
+      }
+    } finally {
+      if (mounted) setState(() => printing = false);
     }
   }
 
+  List<PosRecord> directLines(BuildContext context) => [
+    {'text': companyName, 'center': true, 'bold': true},
+    {'text': 'Ticket $receiptNumber', 'center': true},
+    {'text': receiptDate(context), 'center': true},
+    if (relation(order['user_id']) != null)
+      {
+        'text':
+            '${context.tr('Atendido por')} ${(order['user_id'] as List).last}',
+        'center': true,
+      },
+    {'text': ''},
+    for (final item in items(context)) ...[
+      {'text': '${item[0]} × ${item[1]}', 'right': item[2]},
+      if (item[3].isNotEmpty) {'text': item[3]},
+    ],
+    {'text': ''},
+    for (final row in totals(context))
+      {
+        'text': row[0],
+        'right': row[1],
+        'bold': row[0] == context.tr('Total a pagar'),
+      },
+    if (company['phone'] is String) {'text': company['phone'], 'center': true},
+    if (company['email'] is String) {'text': company['email'], 'center': true},
+  ];
   @override
   Widget build(BuildContext context) => Scaffold(
     appBar: AppBar(
@@ -219,7 +299,7 @@ ${cashier is String ? '<p>${e(context.tr('Atendido por'))} ${e(cashier)}</p>' : 
         ),
         const SizedBox(height: 16),
         FilledButton.icon(
-          onPressed: () => printReceipt(context),
+          onPressed: printing ? null : () => printReceipt(context),
           icon: const Icon(Icons.print_outlined),
           label: Text(context.tr('Imprimir recibo')),
         ),

@@ -56,6 +56,7 @@ class _QuickAddSheetState extends State<QuickAddSheet> {
         : 0.0;
     final keypad = Expanded(
       child: NumericKeypad(
+        keyHeight: 57,
         bottomKeys: editingQuantity
             ? const ['0', '00', '000']
             : catalog.currencyFormat.keypad(catalog.decimals),
@@ -64,14 +65,16 @@ class _QuickAddSheetState extends State<QuickAddSheet> {
     );
     final actions = Column(
       children: [
-        IconButton.filledTonal(
+        sideButton(
+          height: 48,
           tooltip: context.tr('Borrar un dígito'),
           onPressed: () => key('⌫'),
           icon: const Icon(Icons.backspace_outlined),
         ),
-        const SizedBox(height: 8),
-        IconButton.filledTonal(
-          isSelected: editingQuantity,
+        const SizedBox(height: 6),
+        sideButton(
+          height: 96,
+          emphasized: editingQuantity,
           tooltip: context.tr('Cantidad'),
           onPressed: () => setState(() {
             editingQuantity = !editingQuantity;
@@ -79,8 +82,10 @@ class _QuickAddSheetState extends State<QuickAddSheet> {
           }),
           icon: const Text('×', style: TextStyle(fontSize: 24)),
         ),
-        const SizedBox(height: 8),
-        IconButton.filled(
+        const SizedBox(height: 6),
+        sideButton(
+          height: 96,
+          emphasized: true,
           tooltip: context.tr('Agregar al carrito'),
           onPressed: price > 0 && quantity > 0
               ? () => Navigator.pop(context, item)
@@ -104,23 +109,31 @@ class _QuickAddSheetState extends State<QuickAddSheet> {
               label: context.tr('Total a pagar'),
               amount: catalog.money(total, symbol: widget.symbol),
             ),
-            ListTile(
-              selected: !editingQuantity,
-              title: Text(context.tr('Precio unitario')),
-              trailing: Text(
-                catalog.currencyFormat.format(
-                  priceDigits.isEmpty ? '0' : priceDigits,
+            const SizedBox(height: 8),
+            Row(
+              children: [
+                if (widget.leftHanded) clearPriceButton(),
+                Expanded(
+                  child: ListTile(
+                    dense: true,
+                    selected: !editingQuantity,
+                    title: Text(context.tr('Precio unitario')),
+                    subtitle: Text(
+                      catalog.currencyFormat.format(
+                        priceDigits.isEmpty ? '0' : priceDigits,
+                      ),
+                    ),
+                    onTap: () => setState(() => editingQuantity = false),
+                  ),
                 ),
-              ),
-              onTap: () => setState(() => editingQuantity = false),
-            ),
-            ListTile(
-              selected: editingQuantity,
-              title: Text(context.tr('Cantidad')),
-              trailing: Text(
-                '× ${quantityDigits.isEmpty ? '0' : quantityDigits}',
-              ),
-              onTap: () => setState(() => editingQuantity = true),
+                TextButton(
+                  onPressed: () => setState(() => editingQuantity = true),
+                  child: Text(
+                    '×${quantityDigits.isEmpty ? '0' : quantityDigits}',
+                  ),
+                ),
+                if (!widget.leftHanded) clearPriceButton(),
+              ],
             ),
             Row(
               children: widget.leftHanded
@@ -131,5 +144,40 @@ class _QuickAddSheetState extends State<QuickAddSheet> {
         ),
       ),
     );
+  }
+
+  Widget clearPriceButton() => IconButton.filledTonal(
+    tooltip: context.tr('Borrar todo el precio'),
+    onPressed: () => setState(() {
+      priceDigits = '';
+      editingQuantity = false;
+    }),
+    icon: const Text('C', style: TextStyle(fontWeight: FontWeight.bold)),
+  );
+
+  Widget sideButton({
+    required double height,
+    required String tooltip,
+    required VoidCallback? onPressed,
+    required Widget icon,
+    bool emphasized = false,
+  }) {
+    final style = IconButton.styleFrom(
+      fixedSize: Size(48, height),
+      shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(10)),
+    );
+    return emphasized
+        ? IconButton.filled(
+            tooltip: tooltip,
+            onPressed: onPressed,
+            icon: icon,
+            style: style,
+          )
+        : IconButton.filledTonal(
+            tooltip: tooltip,
+            onPressed: onPressed,
+            icon: icon,
+            style: style,
+          );
   }
 }

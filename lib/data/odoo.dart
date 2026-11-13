@@ -158,7 +158,11 @@ class Odoo {
   Future<List<PosRecord>> configurations() =>
       search('pos.config', ['name', 'current_session_id']);
 
-  Future<List<PosRecord>> recentOrders(Catalog catalog) async {
+  Future<List<PosRecord>> recentOrders(
+    Catalog catalog, {
+    String? ticket,
+    String? uuid,
+  }) async {
     final context = {
       'allowed_company_ids': [catalog.company],
     };
@@ -170,6 +174,12 @@ class Odoo {
             'state',
             'in',
             ['paid', 'done', 'invoiced'],
+          ],
+          if (uuid != null) ['uuid', '=', uuid],
+          if (ticket != null) ...[
+            '|',
+            ['name', 'ilike', ticket],
+            ['pos_reference', 'ilike', ticket],
           ],
         ],
         'fields': [
@@ -655,6 +665,7 @@ class Odoo {
     int config,
     double precision, {
     bool reviewOnly = false,
+    String? knownSessionState,
   }) async {
     final context = <String, dynamic>{
       'allowed_company_ids': [order['company_id']],
@@ -678,11 +689,13 @@ class Odoo {
       'lines',
       'payment_ids',
     ];
-    final state = await sessionState(
-      order['session_id'] as int,
-      config,
-      order['company_id'] as int,
-    );
+    final state =
+        knownSessionState ??
+        await sessionState(
+          order['session_id'] as int,
+          config,
+          order['company_id'] as int,
+        );
     Future<List<PosRecord>> findOrder() =>
         search('pos.order', fields, domain: domain, context: context);
     var matches = await findOrder();
@@ -699,17 +712,15 @@ class Odoo {
           ],
           id: original,
         );
-      } else if (!await canCreateOrders(order['company_id'] as int)) {
-        throw const OdooError(
-          'Tu usuario de Odoo no tiene permisos para registrar ventas.',
-        );
       }
       final wireOrder =
           {...order, 'amount_return': -number(order['amount_return'])}
             ..remove('flu_refund_of')
             ..remove('receipt_method')
             ..remove('receipt_rounding')
-            ..remove('receipt_before_rounding');
+            ..remove('receipt_before_rounding')
+            ..remove('receipt_local_code')
+            ..remove('receipt_remote_name');
       try {
         await call('pos.order', 'sync_flupos_order', {
           'order': wireOrder,
@@ -738,20 +749,20 @@ class Odoo {
             (order['partner_id'] == false ? null : order['partner_id'])) {
       throw const OdooError('Odoo devolvió un pedido que requiere revisión.');
     }
-    final remoteLines = rows(
-      await call('pos.order.line', 'read', {
+    final details = await Future.wait([
+      call('pos.order.line', 'read', {
         'ids': saved['lines'],
         'fields': ['uuid', 'product_id', 'qty', 'price_unit'],
         'context': context,
       }),
-    );
-    final remotePayments = rows(
-      await call('pos.payment', 'read', {
+      call('pos.payment', 'read', {
         'ids': saved['payment_ids'],
         'fields': ['uuid', 'amount', 'payment_method_id', 'is_change'],
         'context': context,
       }),
-    );
+    ]);
+    final remoteLines = rows(details[0]);
+    final remotePayments = rows(details[1]);
     final lines = (order['lines'] as List)
         .map((command) => command[2] as PosRecord)
         .toList();

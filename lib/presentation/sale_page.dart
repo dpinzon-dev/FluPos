@@ -1,0 +1,1011 @@
+import 'package:flu_pos/presentation/checkout/numeric_keypad.dart';
+import 'package:flutter/material.dart';
+import 'package:flu_pos/domain/pos.dart';
+import 'package:flu_pos/application/register.dart';
+import 'package:flu_pos/presentation/connection/connection_page.dart';
+import 'package:flu_pos/presentation/catalog/scanner_page.dart';
+import 'package:flu_pos/presentation/catalog/product_tile_assets.dart';
+import 'package:flu_pos/presentation/checkout/customer_picker.dart';
+import 'package:flu_pos/presentation/checkout/payment_sheet.dart';
+import 'package:flu_pos/presentation/checkout/receipt_page.dart';
+import 'package:flu_pos/presentation/orders/order_history_page.dart';
+import 'package:flu_pos/presentation/settings/settings_page.dart';
+import 'package:flu_pos/data/odoo.dart' show SessionClosed;
+import 'package:flu_pos/presentation/app_language.dart';
+import 'package:flu_pos/presentation/checkout/payable_total.dart';
+import 'package:flu_pos/presentation/checkout/quick_add_sheet.dart';
+
+class SalePage extends StatefulWidget {
+  const SalePage({super.key, required this.register});
+  final Register register;
+  @override
+  State<SalePage> createState() => _SalePageState();
+}
+
+class _SalePageState extends State<SalePage> {
+  int tab = 0;
+  int? category;
+  String search = '';
+  final searchController = TextEditingController();
+  Register get register => widget.register;
+  Catalog get catalog => register.catalog!;
+
+  @override
+  void dispose() {
+    searchController.dispose();
+    super.dispose();
+  }
+
+  void message(Object text) {
+    ScaffoldMessenger.of(
+      context,
+    ).showSnackBar(SnackBar(content: Text(context.tr(text.toString()))));
+  }
+
+  Future<void> customers() async {
+    final selected = await showModalBottomSheet<PosRecord>(
+      context: context,
+      showDragHandle: true,
+      isScrollControlled: true,
+      builder: (context) => CustomerPicker(register: register),
+    );
+    if (mounted && selected != null) {
+      register.selectCustomer(selected.isEmpty ? null : selected);
+    }
+  }
+
+  void showReceipt(
+    PosRecord order, {
+    String? reference,
+    bool confirmation = false,
+    bool cashPayment = false,
+  }) {
+    Navigator.of(context).push(
+      MaterialPageRoute<void>(
+        builder: (_) => ReceiptPage(
+          catalog: catalog,
+          order: order,
+          reference: reference,
+          confirmation: confirmation,
+          cashPayment: cashPayment,
+          onNewOrder: confirmation ? () => setState(() => tab = 0) : null,
+          symbol: register.showCurrencySymbol,
+        ),
+      ),
+    );
+  }
+
+  Future<void> removeLine(PosRecord product, {QuickSaleLine? quickItem}) async {
+    final yes = await showDialog<bool>(
+      context: context,
+      builder: (context) => AlertDialog(
+        title: Text(context.tr('Eliminar producto')),
+        content: Text(
+          context
+              .tr('¿Estás seguro de que deseas eliminar {product} del carrito?')
+              .replaceFirst('{product}', product['display_name'] as String),
+        ),
+        actions: [
+          TextButton(
+            onPressed: () => Navigator.pop(context, false),
+            child: Text(context.tr('Cancelar')),
+          ),
+          FilledButton(
+            onPressed: () => Navigator.pop(context, true),
+            child: Text(context.tr('Eliminar')),
+          ),
+        ],
+      ),
+    );
+    if (!mounted || yes != true) return;
+    if (quickItem == null) {
+      register.removeProduct(product['id'] as int);
+    } else {
+      register.removeQuickItem(quickItem);
+    }
+  }
+
+  Future<void> quickAdd(PosRecord product) async {
+    final snapshot = catalog;
+    final draft = register.activeOrder;
+    final item = await showModalBottomSheet<QuickSaleLine>(
+      context: context,
+      isScrollControlled: true,
+      showDragHandle: true,
+      builder: (_) => QuickAddSheet(
+        catalog: snapshot,
+        product: product,
+        leftHanded: register.leftHanded,
+        symbol: register.showCurrencySymbol,
+      ),
+    );
+    if (mounted &&
+        item != null &&
+        catalog.config == snapshot.config &&
+        register.activeOrder == draft) {
+      register.addQuickItem(item);
+    }
+  }
+
+  String quantityLabel(num quantity) => catalog.formatInput(
+    quantity.toStringAsFixed(6).replaceFirst(RegExp(r'\.?0+$'), ''),
+  );
+
+  Future<bool> editWeight(PosRecord product, {bool adding = false}) async {
+    final snapshot = catalog;
+    final orderId = register.activeOrderId;
+    final id = product['id'] as int;
+    final byPrice = register.weightByPrice;
+    final unit = (product['uom_id'] as List?)?.last.toString() ?? '';
+    final current = register.cart[id];
+    final now = DateTime.now();
+    final rounding = number(product['uom_rounding']);
+    final inGrams = ['g', 'gramo', 'gramos'].contains(unit.toLowerCase());
+    final increment = rounding > 0 ? rounding : (inGrams ? 1.0 : .001);
+    final priceIncrement = increment > (inGrams ? 5 : .005)
+        ? increment
+        : (inGrams ? 5.0 : .005);
+    double weight(double value) => byPrice
+        ? weightForPrice(
+            value,
+            snapshot.grossUnitPrice(product, now),
+            priceIncrement,
+          )
+        : roundTo(value, increment);
+    try {
+      final initial = current == null || adding
+          ? ''
+          : byPrice
+          ? snapshot
+                .quote({id: current}, now)
+                .total
+                .toStringAsFixed(snapshot.decimals)
+          : current.toStringAsFixed(6).replaceFirst(RegExp(r'\.?0+$'), '');
+      final value = await showModalBottomSheet<double>(
+        context: context,
+        isScrollControlled: true,
+        showDragHandle: true,
+        builder: (_) => WeightSheet(
+          title: context.tr(byPrice ? 'Peso por precio total' : 'Editar peso'),
+          unit: byPrice ? snapshot.currency : unit,
+          decimals: byPrice ? snapshot.decimals : 6,
+          bottomKeys: byPrice
+              ? snapshot.currencyFormat.keypad(snapshot.decimals)
+              : const [',', '0', '00'],
+          decimalKey: byPrice ? snapshot.currencyFormat.decimalSeparator : ',',
+          format: byPrice
+              ? snapshot.currencyFormat.format
+              : snapshot.formatInput,
+          initial: initial,
+          preview: (value) {
+            final quantity = weight(value);
+            if (quantity <= 0) {
+              throw const FormatException(
+                'El peso es menor que el mínimo de la unidad.',
+              );
+            }
+            final total = snapshot.quote({id: quantity}, now).total;
+            return '${quantityLabel(quantity)} $unit · ${register.money(total)}';
+          },
+        ),
+      );
+      if (!mounted ||
+          value == null ||
+          orderId != register.activeOrderId ||
+          snapshot.config != catalog.config ||
+          register.saving) {
+        return false;
+      }
+      final entered = weight(value);
+      register.setWeight(id, adding ? number(current) + entered : entered);
+      return true;
+    } on FormatException catch (error) {
+      if (mounted) message(error.message);
+      return false;
+    }
+  }
+
+  Future<void> chooseOrder() async {
+    await showModalBottomSheet<void>(
+      context: context,
+      showDragHandle: true,
+      builder: (sheet) => ListenableBuilder(
+        listenable: register,
+        builder: (context, _) => SafeArea(
+          child: ListView(
+            shrinkWrap: true,
+            children: [
+              ListTile(title: Text(sheet.tr('Órdenes activas'))),
+              for (final order in register.activeOrders)
+                ListTile(
+                  selected: order.id == register.activeOrderId,
+                  leading: Icon(
+                    order.id == register.activeOrderId
+                        ? Icons.check_circle
+                        : Icons.receipt_long_outlined,
+                  ),
+                  title: Text(
+                    sheet.tr('Orden {id}').replaceFirst('{id}', '${order.id}'),
+                  ),
+                  subtitle: Text(
+                    '${catalog.customers.where((row) => row['id'] == order.customerId).firstOrNull?['name'] ?? sheet.tr('Sin cliente')} · ${sheet.tr('{count} productos').replaceFirst('{count}', '${order.items.length + order.quickItems.length}')}',
+                  ),
+                  onTap: register.saving
+                      ? null
+                      : () {
+                          register.switchOrder(order.id);
+                          Navigator.pop(sheet);
+                        },
+                  trailing: IconButton(
+                    tooltip: sheet.tr('Descartar orden'),
+                    icon: const Icon(Icons.delete_outline),
+                    onPressed: register.saving
+                        ? null
+                        : () async {
+                            final confirmed = await showDialog<bool>(
+                              context: context,
+                              builder: (dialog) => AlertDialog(
+                                title: Text(
+                                  dialog
+                                      .tr('¿Descartar la orden {id}?')
+                                      .replaceFirst('{id}', '${order.id}'),
+                                ),
+                                actions: [
+                                  TextButton(
+                                    onPressed: () =>
+                                        Navigator.pop(dialog, false),
+                                    child: Text(dialog.tr('Cancelar')),
+                                  ),
+                                  FilledButton(
+                                    onPressed: () =>
+                                        Navigator.pop(dialog, true),
+                                    child: Text(dialog.tr('Descartar')),
+                                  ),
+                                ],
+                              ),
+                            );
+                            if (confirmed == true && mounted) {
+                              register.discardOrder(order.id);
+                            }
+                          },
+                  ),
+                ),
+              ListTile(
+                leading: const Icon(Icons.add),
+                title: Text(sheet.tr('Nueva orden')),
+                onTap: register.saving
+                    ? null
+                    : () {
+                        register.newOrder();
+                        Navigator.pop(sheet);
+                        if (mounted) setState(() => tab = 0);
+                      },
+              ),
+            ],
+          ),
+        ),
+      ),
+    );
+  }
+
+  Future<void> pay() async {
+    final snapshot = catalog;
+    final time = DateTime.now();
+    final partner = register.customer?['id'] as int?;
+    try {
+      final quote = register.quote(snapshot, time);
+      final payment = await showModalBottomSheet<PosRecord>(
+        context: context,
+        showDragHandle: true,
+        isScrollControlled: true,
+        builder: (_) => PaymentSheet(
+          catalog: snapshot,
+          quote: quote,
+          backspace: register.backspace,
+          symbol: register.showCurrencySymbol,
+        ),
+      );
+      if (!mounted || payment == null) return;
+      final method = payment['method'] as PosRecord;
+      final order = await register.checkout(
+        snapshot,
+        quote,
+        method,
+        partner,
+        tendered: payment['received'] as double,
+      );
+      if (mounted && order != null) {
+        setState(() => tab = 2);
+        showReceipt(
+          order,
+          confirmation: true,
+          cashPayment: method['type'] == 'cash',
+        );
+      }
+    } catch (error) {
+      if (mounted) message(error);
+    }
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final count = register.cart.entries.fold<int>(
+      register.quickItems.fold<int>(0, (total, item) => total + item.quantity),
+      (total, line) =>
+          total +
+          (catalog.products.any(
+                (p) => p['id'] == line.key && p['to_weight'] == true,
+              )
+              ? 1
+              : line.value.toInt()),
+    );
+    final tabs = register.leftHanded ? const [1, 0, 2] : const [2, 0, 1];
+    final destinations = [
+      NavigationDestination(
+        icon: const Icon(Icons.grid_view_rounded),
+        label: context.tr('Productos'),
+      ),
+      NavigationDestination(
+        icon: Badge.count(
+          count: count,
+          isLabelVisible: count > 0,
+          child: const Icon(Icons.shopping_basket_outlined),
+        ),
+        label: context.tr('Carrito'),
+      ),
+      NavigationDestination(
+        icon: Badge.count(
+          count: register.pending,
+          isLabelVisible: register.pending > 0,
+          child: const Icon(Icons.receipt_long_outlined),
+        ),
+        label: context.tr('Pedidos'),
+      ),
+    ];
+    return Scaffold(
+      appBar: AppBar(
+        title: Column(
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            const Text('FluPos', style: TextStyle(fontWeight: FontWeight.bold)),
+            Text(
+              catalog.data['name'] as String,
+              style: Theme.of(context).textTheme.labelMedium,
+            ),
+          ],
+        ),
+        actions: [
+          IconButton(
+            tooltip: context.tr('Órdenes activas'),
+            icon: const Icon(Icons.layers_outlined),
+            onPressed: register.saving ? null : chooseOrder,
+          ),
+          Icon(
+            register.connected
+                ? Icons.cloud_done_outlined
+                : Icons.cloud_off_outlined,
+            color: Theme.of(context).colorScheme.primary,
+            semanticLabel: context.tr(
+              register.connected ? 'Con conexión' : 'Sin conexión',
+            ),
+          ),
+          PopupMenuButton<String>(
+            tooltip: context.tr('Opciones de caja'),
+            onSelected: (action) {
+              if (action == 'refresh') {
+                register.sync(refresh: true);
+              } else if (action == 'settings') {
+                Navigator.of(context).push(
+                  MaterialPageRoute<void>(
+                    builder: (_) => SettingsPage(register: register),
+                  ),
+                );
+              } else {
+                Navigator.of(context).push(
+                  MaterialPageRoute<void>(
+                    builder: (_) => ConnectionPage(register: register),
+                  ),
+                );
+              }
+            },
+            itemBuilder: (_) => [
+              PopupMenuItem(
+                value: 'refresh',
+                enabled: !register.busy,
+                child: Text(context.tr('Actualizar catálogo')),
+              ),
+              PopupMenuItem(
+                value: 'settings',
+                child: Text(context.tr('Configuración')),
+              ),
+              PopupMenuItem(
+                value: 'key',
+                child: Text(context.tr('Cambiar caja o iniciar sesión')),
+              ),
+            ],
+          ),
+        ],
+      ),
+      body: Column(
+        children: [
+          if (register.busy) const LinearProgressIndicator(minHeight: 2),
+          if (register.sessionClosed) warning(const SessionClosed().message),
+          if (register.localOnly > 0) warning(Register.localOnlyWarning),
+          if (register.status != null)
+            Padding(
+              padding: const EdgeInsets.fromLTRB(16, 8, 16, 4),
+              child: Align(
+                alignment: Alignment.centerLeft,
+                child: Text(
+                  context.tr(register.status!),
+                  maxLines: 2,
+                  overflow: TextOverflow.ellipsis,
+                  style: Theme.of(context).textTheme.bodySmall,
+                ),
+              ),
+            ),
+          Expanded(
+            child: switch (tab) {
+              0 => products(),
+              1 => basket(),
+              _ => orders(),
+            },
+          ),
+        ],
+      ),
+      bottomNavigationBar: NavigationBar(
+        selectedIndex: tabs.indexOf(tab),
+        onDestinationSelected: (index) => setState(() => tab = tabs[index]),
+        destinations: [for (final index in tabs) destinations[index]],
+      ),
+    );
+  }
+
+  Widget warning(String text) {
+    final colors = Theme.of(context).colorScheme;
+    return ColoredBox(
+      color: colors.errorContainer,
+      child: ListTile(
+        dense: true,
+        leading: Icon(
+          Icons.warning_amber_rounded,
+          color: colors.onErrorContainer,
+        ),
+        title: Text(
+          context.tr(text),
+          style: TextStyle(color: colors.onErrorContainer),
+        ),
+      ),
+    );
+  }
+
+  Widget products() {
+    final query = search.trim().toLowerCase();
+    final available =
+        catalog.products
+            .where(
+              (p) =>
+                  (category == null ||
+                      ids(p['pos_categ_ids']).contains(category)) &&
+                  [
+                    p['display_name'],
+                    p['default_code'],
+                    p['barcode'],
+                  ].any((v) => v is String && v.toLowerCase().contains(query)),
+            )
+            .toList()
+          ..sort(
+            (a, b) => (a['display_name'] as String).toLowerCase().compareTo(
+              (b['display_name'] as String).toLowerCase(),
+            ),
+          );
+    return Padding(
+      padding: const EdgeInsets.fromLTRB(16, 12, 16, 0),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          TextField(
+            controller: searchController,
+            onChanged: (value) => setState(() => search = value),
+            decoration: InputDecoration(
+              labelText: context.tr('Buscar por nombre, referencia o código'),
+              prefixIcon: const Icon(Icons.search),
+            ),
+          ),
+          const SizedBox(height: 8),
+          SingleChildScrollView(
+            scrollDirection: Axis.horizontal,
+            child: Row(
+              children: [
+                IconButton(
+                  tooltip: context.tr('Escanear código'),
+                  icon: const Icon(Icons.qr_code_scanner),
+                  onPressed: () => Navigator.of(context).push(
+                    MaterialPageRoute<void>(
+                      builder: (_) => ScannerPage(
+                        register: register,
+                        onWeightedProduct: (product) =>
+                            editWeight(product, adding: true),
+                      ),
+                    ),
+                  ),
+                ),
+                categoryChip(context.tr('Todos'), null),
+                for (final row in catalog.categories)
+                  categoryChip(
+                    row['name'] as String,
+                    row['id'] as int,
+                    row['color'] as int?,
+                  ),
+              ],
+            ),
+          ),
+          const SizedBox(height: 8),
+          Expanded(
+            child: available.isEmpty
+                ? Center(
+                    child: Text(
+                      context.tr('No hay productos para esta búsqueda.'),
+                    ),
+                  )
+                : LayoutBuilder(
+                    builder: (context, constraints) {
+                      const spacing = 8.0;
+                      final columns = (constraints.maxWidth / 220).ceil().clamp(
+                        1,
+                        20,
+                      );
+                      final tileWidth =
+                          (constraints.maxWidth - spacing * (columns - 1)) /
+                          columns;
+                      return GridView.builder(
+                        gridDelegate: SliverGridDelegateWithFixedCrossAxisCount(
+                          crossAxisCount: columns,
+                          mainAxisExtent:
+                              tileWidth +
+                              102 * MediaQuery.textScalerOf(context).scale(1),
+                          mainAxisSpacing: spacing,
+                          crossAxisSpacing: spacing,
+                        ),
+                        itemCount: available.length,
+                        itemBuilder: (context, index) {
+                          final p = available[index];
+                          final id = p['id'] as int;
+                          final count =
+                              (register.cart[id] ?? 0) +
+                              register.quickItems
+                                  .where((item) => item.productId == id)
+                                  .fold<int>(
+                                    0,
+                                    (total, item) => total + item.quantity,
+                                  );
+                          String? price;
+                          if (p['unsupported'] == false) {
+                            try {
+                              final quote = catalog.quote({
+                                id: 1,
+                              }, DateTime.now());
+                              if (quote.total >= 0) {
+                                price = register.money(quote.total);
+                              }
+                            } on FormatException {
+                              // Incompatible rules remain visible in the catalogue.
+                            }
+                          }
+                          final stock = p['qty_available'];
+                          return ProductTile(
+                            name: p['display_name'] as String,
+                            image: p['image_128'],
+                            price: price,
+                            stock: stock is num
+                                ? catalog.formatInput(
+                                    stock.toString().replaceFirst(
+                                      RegExp(r'\.0$'),
+                                      '',
+                                    ),
+                                  )
+                                : null,
+                            cartQuantity: count == 0
+                                ? null
+                                : '×${quantityLabel(count)}',
+                            weighted: p['to_weight'] == true,
+                            onTap: price == null
+                                ? null
+                                : () => p['to_weight'] == true
+                                      ? editWeight(p, adding: true)
+                                      : register.quantity(id, 1),
+                          );
+                        },
+                      );
+                    },
+                  ),
+          ),
+          if (!register.activeOrder.isEmpty)
+            Padding(
+              padding: const EdgeInsets.symmetric(vertical: 8),
+              child: SizedBox(
+                width: double.infinity,
+                child: FilledButton.icon(
+                  onPressed: () => setState(() => tab = 1),
+                  icon: const Icon(Icons.shopping_basket_outlined),
+                  label: Text(context.tr('Ver carrito')),
+                ),
+              ),
+            ),
+        ],
+      ),
+    );
+  }
+
+  Widget categoryChip(String name, int? id, [int? color]) => Padding(
+    padding: const EdgeInsets.only(right: 8),
+    child: ChoiceChip(
+      label: Text(name),
+      backgroundColor: categoryColor(color, Theme.of(context).brightness),
+      selectedColor: categoryColor(
+        color,
+        Theme.of(context).brightness,
+        selected: true,
+      ),
+      selected: category == id,
+      onSelected: (_) => setState(() => category = id),
+    ),
+  );
+
+  Widget linePrices(PosRecord line, PosRecord product) {
+    final theme = Theme.of(context);
+    final tax = product['tax'] as PosRecord?;
+    final unit = number(line['price_unit']);
+    final grossUnit = tax?['price_include'] == true
+        ? unit
+        : unit * (1 + number(tax?['amount']) / 100);
+    return Padding(
+      padding: const EdgeInsets.only(top: 6),
+      child: Row(
+        crossAxisAlignment: CrossAxisAlignment.end,
+        children: [
+          Expanded(
+            child: Text(
+              '${context.tr('Und.')} ${register.money(grossUnit)} × ${quantityLabel(number(line['qty']))}',
+            ),
+          ),
+          const SizedBox(width: 8),
+          Expanded(
+            child: Text(
+              register.money(number(line['price_subtotal_incl'])),
+              textAlign: TextAlign.end,
+              style: theme.textTheme.titleMedium?.copyWith(
+                color: theme.colorScheme.primary,
+                fontWeight: FontWeight.w800,
+              ),
+            ),
+          ),
+        ],
+      ),
+    );
+  }
+
+  Widget basket() {
+    final items = register.cart;
+    final quickItems = register.quickItems;
+    final empty = register.activeOrder.isEmpty;
+    final quickProduct = register.quickProduct;
+    Quote? quote;
+    String? error;
+    try {
+      quote = register.quote(catalog, DateTime.now());
+    } catch (e) {
+      error = e.toString();
+    }
+    return Column(
+      children: [
+        ListTile(
+          leading: const Icon(Icons.person_outline),
+          title: Text(
+            register.customer?['name'] as String? ??
+                context.tr('Seleccionar cliente'),
+          ),
+          trailing: const Icon(Icons.chevron_right),
+          onTap: register.saving ? null : customers,
+        ),
+        Expanded(
+          child: Stack(
+            fit: StackFit.expand,
+            children: [
+              if (empty)
+                Center(child: Text(context.tr('El carrito está vacío.')))
+              else
+                ListView(
+                  padding: EdgeInsets.fromLTRB(
+                    16,
+                    0,
+                    16,
+                    quickProduct == null ? 0 : 64,
+                  ),
+                  children: [
+                    for (final id in items.keys.where(
+                      (id) => !catalog.products.any(
+                        (product) => product['id'] == id,
+                      ),
+                    ))
+                      ListTile(
+                        title: Text(
+                          context.tr('Producto retirado del catálogo'),
+                        ),
+                        trailing: TextButton(
+                          onPressed: register.saving
+                              ? null
+                              : () => removeLine({
+                                  'id': id,
+                                  'display_name': 'este producto',
+                                }),
+                          child: Text(context.tr('Eliminar')),
+                        ),
+                      ),
+                    for (final product in catalog.products.where(
+                      (p) => items.containsKey(p['id']),
+                    ))
+                      Card(
+                        child: Column(
+                          crossAxisAlignment: CrossAxisAlignment.stretch,
+                          children: [
+                            ListTile(
+                              leading: IconButton(
+                                tooltip: context.tr('Eliminar producto'),
+                                icon: const Icon(Icons.delete_outline),
+                                onPressed: register.saving
+                                    ? null
+                                    : () => removeLine(product),
+                              ),
+                              title: Text(product['display_name'] as String),
+                              trailing: product['to_weight'] == true
+                                  ? TextButton(
+                                      onPressed: register.saving
+                                          ? null
+                                          : () => editWeight(product),
+                                      child: Text(
+                                        "${quantityLabel(items[product['id']]!)} ${(product['uom_id'] as List?)?.last ?? ''}",
+                                      ),
+                                    )
+                                  : Row(
+                                      mainAxisSize: MainAxisSize.min,
+                                      children: [
+                                        IconButton(
+                                          tooltip: context.tr(
+                                            'Quitar una unidad',
+                                          ),
+                                          icon: const Icon(
+                                            Icons.remove_circle_outline,
+                                          ),
+                                          onPressed:
+                                              (items[product['id']] ?? 0) <= 1
+                                              ? null
+                                              : () => register.quantity(
+                                                  product['id'] as int,
+                                                  -1,
+                                                ),
+                                        ),
+                                        Text('${items[product['id']]}'),
+                                        IconButton(
+                                          tooltip: context.tr(
+                                            'Añadir una unidad',
+                                          ),
+                                          icon: const Icon(
+                                            Icons.add_circle_outline,
+                                          ),
+                                          onPressed: () => register.quantity(
+                                            product['id'] as int,
+                                            1,
+                                          ),
+                                        ),
+                                      ],
+                                    ),
+                            ),
+                            Padding(
+                              padding: const EdgeInsets.fromLTRB(16, 0, 16, 12),
+                              child: quote == null
+                                  ? Text(context.tr('Revisa el precio'))
+                                  : linePrices(
+                                      quote.lines.firstWhere(
+                                        (line) =>
+                                            line['product_id'] == product['id'],
+                                      ),
+                                      product,
+                                    ),
+                            ),
+                          ],
+                        ),
+                      ),
+                    for (var index = 0; index < quickItems.length; index++)
+                      quickCartLine(
+                        quickItems[index],
+                        quote?.lines[items.length + index],
+                      ),
+                  ],
+                ),
+              if (quickProduct != null &&
+                  register.canSetPrice &&
+                  register.canSell)
+                Positioned(
+                  left: register.leftHanded ? 16 : null,
+                  right: register.leftHanded ? null : 16,
+                  bottom: 6,
+                  child: FloatingActionButton(
+                    tooltip: context.tr('Agregado rápido'),
+                    onPressed: register.saving
+                        ? null
+                        : () => quickAdd(quickProduct),
+                    child: const Icon(Icons.add),
+                  ),
+                ),
+            ],
+          ),
+        ),
+        Padding(
+          padding: const EdgeInsets.fromLTRB(16, 8, 16, 12),
+          child: Column(
+            children: [
+              if (error != null) Text(error),
+              if (!register.canSell && !register.sessionClosed)
+                Text(
+                  context.tr(
+                    'Tu usuario de Odoo no tiene permisos para cobrar.',
+                  ),
+                ),
+              if (quote != null && !empty) ...[
+                PayableTotal(
+                  label: context.tr('Total a pagar'),
+                  amount: register.money(
+                    catalog.payable(quote, catalog.methods.first),
+                  ),
+                ),
+                const SizedBox(height: 6),
+              ],
+              SizedBox(
+                width: double.infinity,
+                child: FilledButton.icon(
+                  onPressed:
+                      quote == null ||
+                          empty ||
+                          register.saving ||
+                          !register.canSell
+                      ? null
+                      : pay,
+                  icon: const Icon(Icons.payments_outlined),
+                  label: Text(context.tr('Cobrar')),
+                ),
+              ),
+            ],
+          ),
+        ),
+      ],
+    );
+  }
+
+  Widget quickCartLine(QuickSaleLine item, PosRecord? line) {
+    final product =
+        catalog.products.where((p) => p['id'] == item.productId).firstOrNull ??
+        {
+          'id': item.productId,
+          'display_name': context.tr('Producto retirado del catálogo'),
+        };
+    return Card(
+      child: ListTile(
+        leading: IconButton(
+          tooltip: context.tr('Eliminar producto'),
+          icon: const Icon(Icons.delete_outline),
+          onPressed: register.saving
+              ? null
+              : () => removeLine(product, quickItem: item),
+        ),
+        title: Text(product['display_name'] as String),
+        subtitle: line == null ? null : linePrices(line, product),
+      ),
+    );
+  }
+
+  Widget orders() => Column(
+    children: [
+      Padding(
+        padding: const EdgeInsets.fromLTRB(16, 8, 16, 8),
+        child: Row(
+          mainAxisAlignment: MainAxisAlignment.spaceBetween,
+          children: [
+            Text(
+              context
+                  .tr('{count} pendientes')
+                  .replaceFirst('{count}', '${register.pending}'),
+            ),
+            OutlinedButton.icon(
+              onPressed: register.busy
+                  ? null
+                  : () => register.sync(retry: true),
+              icon: const Icon(Icons.sync),
+              label: Text(context.tr('Sincronizar')),
+            ),
+          ],
+        ),
+      ),
+      TextButton.icon(
+        onPressed: () => Navigator.of(context).push(
+          MaterialPageRoute<void>(
+            builder: (_) => OrderHistoryPage(register: register),
+          ),
+        ),
+        icon: const Icon(Icons.history),
+        label: Text(context.tr('Pedidos de Odoo')),
+      ),
+      Expanded(
+        child: register.history.isEmpty
+            ? Center(child: Text(context.tr('Todavía no hay ventas.')))
+            : ListView.separated(
+                padding: const EdgeInsets.symmetric(horizontal: 16),
+                itemCount: register.history.length,
+                separatorBuilder: (_, _) => const SizedBox(height: 8),
+                itemBuilder: (context, index) {
+                  final row = register.history[index];
+                  final order = row['order'] as PosRecord;
+                  final state = row['remote'] != null
+                      ? 'Sincronizado'
+                      : row['blocked'] == 2
+                      ? 'Sin sincronizar · Solo local'
+                      : row['blocked'] == 1
+                      ? 'Revisar'
+                      : 'Pendiente';
+                  final date = DateTime.parse('${row['date']}Z').toLocal();
+                  return Card(
+                    child: ExpansionTile(
+                      leading: Icon(
+                        row['remote'] == null
+                            ? Icons.schedule
+                            : Icons.check_circle_outline,
+                      ),
+                      title: Text(
+                        row['remote'] as String? ??
+                            register.money(number(order['amount_paid'])),
+                      ),
+                      subtitle: Text(
+                        '${context.tr(state)} · ${MaterialLocalizations.of(context).formatShortDate(date)} '
+                        '${MaterialLocalizations.of(context).formatTimeOfDay(TimeOfDay.fromDateTime(date))}',
+                      ),
+                      children: [
+                        TextButton.icon(
+                          onPressed: () => showReceipt(
+                            order,
+                            reference: row['remote'] as String?,
+                          ),
+                          icon: const Icon(Icons.receipt_long_outlined),
+                          label: Text(context.tr('Ver e imprimir recibo')),
+                        ),
+                        for (final command in order['lines'] as List)
+                          ListTile(
+                            dense: true,
+                            title: Text(
+                              '${command[2]['qty']} × ${command[2]['full_product_name']}',
+                            ),
+                          ),
+                        ListTile(
+                          dense: true,
+                          title: Text(
+                            context
+                                .tr('Cobrado {amount}')
+                                .replaceFirst(
+                                  '{amount}',
+                                  register.money(number(order['amount_paid'])),
+                                ),
+                          ),
+                          subtitle: Text(
+                            context.tr(
+                              row['error'] as String? ?? row['uuid'] as String,
+                            ),
+                          ),
+                        ),
+                      ],
+                    ),
+                  );
+                },
+              ),
+      ),
+    ],
+  );
+}

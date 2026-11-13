@@ -1,0 +1,466 @@
+import 'package:flu_pos/presentation/checkout/payment_sheet.dart';
+import 'package:flu_pos/presentation/checkout/receipt_page.dart';
+import 'package:flu_pos/domain/pos.dart';
+import 'package:flutter/material.dart';
+import 'package:flutter_test/flutter_test.dart';
+import 'package:flu_pos/domain/currency_format.dart';
+import 'package:flu_pos/application/register.dart';
+import 'package:flu_pos/data/odoo.dart';
+import 'package:flu_pos/presentation/catalog/product_tile_assets.dart';
+import 'package:flu_pos/presentation/checkout/quick_add_sheet.dart';
+import 'package:flutter/services.dart';
+import 'package:flutter_localizations/flutter_localizations.dart';
+
+final fixture = Catalog({
+  'config': 1,
+  'session': 51,
+  'company': 1,
+  'currency': 'COP',
+  'decimals': 0,
+  'precision': 1,
+  'pricelist': 1,
+  'global_tax': true,
+  'cash_only': true,
+  'rounding': {'rounding': 50, 'rounding_method': 'HALF-UP'},
+  'methods': [
+    {'id': 1, 'name': 'Efectivo', 'type': 'cash'},
+    {'id': 2, 'name': 'Tarjeta', 'type': 'bank'},
+  ],
+  'rules': [
+    {
+      'product_tmpl_id': [10, 'Prueba'],
+      'min_quantity': 2,
+      'base': 'standard_price',
+      'compute_price': 'formula',
+      'price_markup': 20,
+      'price_round': 50,
+    },
+  ],
+  'products': [
+    {
+      'id': 10,
+      'display_name': 'Prueba',
+      'lst_price': 1000,
+      'standard_price': 813,
+      'product_tmpl_id': [10, 'Prueba'],
+      'category_path': [1],
+      'tax': {'id': 51, 'amount': 19, 'price_include': false},
+    },
+  ],
+});
+final time = DateTime.utc(2026, 11, 12, 12);
+
+class ClosingOdoo extends Odoo {
+  ClosingOdoo(this.state, {this.closeDuringSend = false})
+    : super('http://localhost', 'test', 'test');
+
+  String state;
+  final bool closeDuringSend;
+  final writes = <PosRecord>[];
+
+  @override
+  Future<bool> canCreateOrders(int company) async => true;
+
+  @override
+  Future<dynamic> call(String model, String method, PosRecord args) async {
+    if (model == 'pos.session' && method == 'search_read') {
+      return <PosRecord>[
+        {'id': 51, 'state': state},
+      ];
+    }
+    if (model == 'pos.order' && method == 'search_read') return <PosRecord>[];
+    if (model == 'pos.order' && method == 'sync_flupos_order') {
+      writes.add(args);
+      if (closeDuringSend) {
+        state = 'closed';
+        throw const SessionClosed();
+      }
+    }
+    throw StateError('Unexpected RPC: $model.$method');
+  }
+}
+
+void main() {
+  test(
+    'el envío conserva caja y fecha y no reintenta una sesión cerrada',
+    () async {
+      final order = paidOrder(
+        catalog: fixture,
+        quote: fixture.quote({10: 1}, time),
+        method: fixture.methods.first,
+        time: time,
+        uuid: () => 'test-order',
+      );
+      final closed = ClosingOdoo('closed');
+      final closing = ClosingOdoo('opened', closeDuringSend: true);
+      addTearDown(closed.close);
+      addTearDown(closing.close);
+      await expectLater(
+        closed.send(order, 1, 1),
+        throwsA(isA<SessionClosed>()),
+      );
+      expect(closed.writes, isEmpty);
+      await expectLater(
+        closing.send(order, 1, 1),
+        throwsA(isA<SessionClosed>()),
+      );
+      expect(closing.writes.single['order']['session_id'], 51);
+      expect(
+        closing.writes.single['order']['date_order'],
+        '2026-11-12 12:00:00',
+      );
+      expect(
+        closing.writes.single['order'].containsKey('receipt_rounding'),
+        false,
+      );
+      expect(
+        closing.writes.single['context'].containsKey('current_order_uuid'),
+        false,
+      );
+    },
+  );
+
+  test(
+    'las líneas rápidas conservan precios independientes al reabrir la orden',
+    () {
+      final draft = ActiveOrder(
+        1,
+        items: {10: 1},
+        quickItems: [
+          const QuickSaleLine(10, 500, 2),
+          const QuickSaleLine(10, 700, 3),
+        ],
+      );
+      final restored = ActiveOrder.fromJson(draft.toJson());
+      final quote = fixture.quote(
+        restored.items,
+        time,
+        quickItems: restored.quickItems,
+      );
+      expect(quote.lines.map((line) => line['price_unit']), [1000, 500, 700]);
+      expect(quote.lines.map((line) => line['qty']), [1, 2, 3]);
+      expect(quote.lines.map((line) => line['price_type']), [
+        null,
+        'manual',
+        'manual',
+      ]);
+    },
+  );
+
+  test(
+    'las ventas que quedaron solo en el dispositivo dejan de estar pendientes',
+    () {
+      final register = Register()
+        ..history = [
+          {'blocked': 2, 'remote': null},
+          {'blocked': 1, 'remote': null},
+          {'blocked': 0, 'remote': 'POS/10'},
+        ];
+      addTearDown(register.dispose);
+      expect(register.pending, 1);
+      expect(register.localOnly, 1);
+      register.catalog = Catalog({...fixture.data, 'session_closed': true});
+      expect(register.canSell, false);
+    },
+  );
+
+  testWidgets('el teclado rápido COP permite ajustar importe y multiplicador', (
+    tester,
+  ) async {
+    QuickSaleLine? line;
+    await tester.pumpWidget(
+      MaterialApp(
+        locale: const Locale('es'),
+        supportedLocales: const [Locale('es')],
+        localizationsDelegates: GlobalMaterialLocalizations.delegates,
+        home: Scaffold(
+          body: Builder(
+            builder: (context) => TextButton(
+              onPressed: () async {
+                line = await showModalBottomSheet<QuickSaleLine>(
+                  context: context,
+                  isScrollControlled: true,
+                  builder: (_) => QuickAddSheet(
+                    catalog: fixture,
+                    product: fixture.products.first,
+                    leftHanded: true,
+                    symbol: false,
+                  ),
+                );
+              },
+              child: const Text('Abrir'),
+            ),
+          ),
+        ),
+      ),
+    );
+    await tester.tap(find.text('Abrir'));
+    await tester.pumpAndSettle();
+    expect(
+      tester.getCenter(find.byTooltip('Borrar un dígito')).dx,
+      lessThan(tester.getCenter(find.text('1')).dx),
+    );
+    await tester.tap(find.text('5'));
+    await tester.tap(find.text('000'));
+    await tester.tap(find.byTooltip('Borrar un dígito'));
+    await tester.tap(find.byTooltip('Cantidad'));
+    await tester.tap(find.text('3'));
+    await tester.pumpAndSettle();
+    await tester.tap(find.byTooltip('Agregar al carrito'));
+    await tester.pumpAndSettle();
+    expect(line?.price, 500);
+    expect(line?.quantity, 3);
+  });
+
+  testWidgets(
+    'el redondeo llega al recibo en pantalla y al HTML de impresión',
+    (tester) async {
+      String? html;
+      const channel = MethodChannel('flupos/device');
+      final messenger =
+          TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger;
+      messenger.setMockMethodCallHandler(channel, (call) async {
+        html = call.arguments['html'] as String;
+        return null;
+      });
+      addTearDown(() => messenger.setMockMethodCallHandler(channel, null));
+      final order = paidOrder(
+        catalog: fixture,
+        quote: fixture.quote({10: 1}, time),
+        method: fixture.methods.first,
+        time: time,
+        uuid: () => 'rounded',
+      );
+      await tester.pumpWidget(
+        MaterialApp(
+          locale: const Locale('es'),
+          supportedLocales: const [Locale('es')],
+          localizationsDelegates: GlobalMaterialLocalizations.delegates,
+          home: ReceiptPage(
+            catalog: Catalog({...fixture.data, 'name': 'Caja'}),
+            order: order,
+          ),
+        ),
+      );
+      expect(find.text('Redondeo'), findsOneWidget);
+      expect(find.text('COP 10'), findsOneWidget);
+      final print = find.text('Imprimir recibo');
+      await tester.scrollUntilVisible(
+        print,
+        160,
+        scrollable: find.byType(Scrollable).first,
+      );
+      await tester.tap(print);
+      await tester.pump();
+      expect(
+        html,
+        allOf(contains('Redondeo'), contains('COP 10'), contains('COP 1.200')),
+      );
+      expect(order['date_order'], '2026-11-12 12:00:00');
+    },
+  );
+
+  test('el estado del reembolso pertenece al pedido original', () {
+    final register = Register()..refundingOrderId = 24;
+    addTearDown(register.dispose);
+    expect(register.refundStatus(24), 'Procesando reembolso…');
+    expect(register.refundStatus(25), isNull);
+    register.refundingOrderId = null;
+    register.history = [
+      {
+        'order': {'flu_refund_of': 24},
+        'remote': null,
+        'blocked': 0,
+      },
+    ];
+    expect(register.refundStatus(24), 'Reembolso pendiente');
+  });
+  test('el formato y las teclas rápidas se definen por moneda', () {
+    expect(CurrencyFormat.forCode('COP').keypad(0), ['0', '00', '000']);
+    expect(CurrencyFormat.forCode('EUR').keypad(2), ['0', ',', '']);
+    const alternate = CurrencyFormat(
+      groupSeparator: ',',
+      decimalSeparator: '.',
+    );
+    expect(alternate.format('1234.50'), '1,234.50');
+  });
+
+  testWidgets('las tarjetas distinguen unidades y productos pesables', (
+    tester,
+  ) async {
+    await tester.pumpWidget(
+      MaterialApp(
+        locale: const Locale('es'),
+        supportedLocales: const [Locale('es')],
+        localizationsDelegates: GlobalMaterialLocalizations.delegates,
+        home: Scaffold(
+          body: Row(
+            children: [
+              for (final weighted in [false, true])
+                SizedBox(
+                  width: 150,
+                  height: 212,
+                  child: ProductTile(
+                    name: weighted ? 'Queso' : 'Galleta',
+                    image: null,
+                    price: 'COP 300',
+                    stock: '20',
+                    cartQuantity: weighted ? '×0,375' : '×3',
+                    weighted: weighted,
+                    onTap: () {},
+                  ),
+                ),
+            ],
+          ),
+        ),
+      ),
+    );
+    expect(find.text('×3'), findsOneWidget);
+    expect(find.text('×0,375'), findsNothing);
+    expect(
+      find.byWidgetPredicate(
+        (widget) =>
+            widget is Icon && widget.semanticLabel == 'Agregado al carrito',
+      ),
+      findsOneWidget,
+    );
+    expect(
+      tester.getTopLeft(find.text('Stock 20').first).dy,
+      lessThan(
+        tester.getTopLeft(find.byIcon(Icons.inventory_2_outlined).first).dy,
+      ),
+    );
+  });
+  test('una orden local conserva el cliente y la cantidad fraccionaria', () {
+    final order = ActiveOrder(7, customerId: 11, items: {10: .375});
+    final restored = ActiveOrder.fromJson(order.toJson());
+    expect(restored.id, 7);
+    expect(restored.customerId, 11);
+    expect(restored.items, {10: .375});
+    expect(fixture.quote(restored.items, time).lines.single['qty'], .375);
+  });
+
+  test('el precio total se convierte al incremento de la unidad pesable', () {
+    expect(weightForPrice(8900, 23800, .005), closeTo(.375, .000001));
+    expect(weightForPrice(8900, 23.8, 5), closeTo(375, .000001));
+    expect(() => weightForPrice(8900, 0, .005), throwsFormatException);
+  });
+  test(
+    'aplica la tarifa por cantidad, el impuesto y el redondeo de efectivo',
+    () {
+      expect(fixture.unitPrice(fixture.products.single, 1, time), 1000);
+      final quote = fixture.quote({10: 2}, time);
+      expect(quote.net, 2000);
+      expect(quote.tax, 380);
+      expect(fixture.payable(quote, fixture.methods.first), 2400);
+      expect(fixture.payable(quote, fixture.methods.last), 2380);
+    },
+  );
+
+  test('el pedido conserva el precio cobrado al cambiar el catálogo', () {
+    final quote = fixture.quote({10: 1}, time);
+    var next = 0;
+    final order = paidOrder(
+      catalog: fixture,
+      quote: quote,
+      method: fixture.methods.first,
+      time: time,
+      uuid: () => 'test-${++next}',
+      customer: 7,
+    );
+    final updated = Catalog({
+      ...fixture.data,
+      'products': [
+        {...fixture.products.single, 'lst_price': 1500},
+      ],
+    });
+    expect(updated.quote({10: 1}, time).total, 1785);
+    expect(order['amount_total'], 1190);
+    expect(order['amount_paid'], 1200);
+    expect(order['partner_id'], 7);
+    expect(order['uuid'], 'test-1');
+    final line = (order['lines'] as List).single[2] as PosRecord;
+    final payment = (order['payment_ids'] as List).single[2] as PosRecord;
+    expect(line['price_unit'], 1000);
+    expect(line['uuid'], 'test-2');
+    expect(payment['uuid'], 'test-3');
+  });
+
+  testWidgets('la confirmación de efectivo destaca el cambio sobre el recibo', (
+    tester,
+  ) async {
+    await tester.pumpWidget(
+      MaterialApp(
+        locale: const Locale('es'),
+        supportedLocales: const [Locale('es')],
+        localizationsDelegates: GlobalMaterialLocalizations.delegates,
+        home: ReceiptPage(
+          catalog: Catalog({...fixture.data, 'name': 'Caja de prueba'}),
+          order: {
+            'uuid': 'ticket-1',
+            'date_order': '2026-11-12 12:00:00',
+            'amount_paid': 2400,
+            'amount_total': 2400,
+            'amount_return': 600,
+            'lines': [],
+          },
+          confirmation: true,
+          cashPayment: true,
+        ),
+      ),
+    );
+    final heading = find.text('Cambio a entregar');
+    final amount = find.text('COP 600').first;
+    expect(heading, findsOneWidget);
+    expect(
+      tester.getTopLeft(amount).dy,
+      lessThan(tester.getTopLeft(find.text('Ticket ticket-1')).dy),
+    );
+    expect(
+      tester.widget<Text>(amount).style!.fontSize,
+      greaterThanOrEqualTo(40),
+    );
+  });
+
+  testWidgets('el selector de pago recalcula el importe antes de confirmar', (
+    tester,
+  ) async {
+    await tester.pumpWidget(
+      MaterialApp(
+        locale: const Locale('es'),
+        supportedLocales: const [Locale('es')],
+        localizationsDelegates: GlobalMaterialLocalizations.delegates,
+        home: Scaffold(
+          body: PaymentSheet(
+            catalog: fixture,
+            quote: fixture.quote({10: 2}, time),
+          ),
+        ),
+      ),
+    );
+    expect(find.text('COP 2.400'), findsNWidgets(2));
+    await tester.tap(find.text('3'));
+    await tester.pump();
+    expect(find.text('COP 3'), findsOneWidget);
+    expect(
+      tester
+          .widget<FilledButton>(
+            find.widgetWithText(FilledButton, 'Confirmar cobro'),
+          )
+          .onPressed,
+      isNull,
+    );
+    await tester.tap(find.text('000'));
+    await tester.pump();
+    expect(find.text('COP 600'), findsOneWidget);
+    await tester.tap(find.text('C'));
+    await tester.pump();
+    expect(find.text('COP 0'), findsOneWidget);
+    await tester.tap(find.text('Efectivo'));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('Tarjeta').last);
+    await tester.pumpAndSettle();
+    expect(find.text('COP 2.380'), findsOneWidget);
+    expect(find.text('Confirmar cobro'), findsOneWidget);
+  });
+}

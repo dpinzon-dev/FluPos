@@ -1,0 +1,361 @@
+import 'currency_format.dart';
+
+typedef PosRecord = Map<String, dynamic>;
+
+int? relation(Object? value) => value is List ? value.first as int : null;
+List<int> ids(Object? value) => (value as List).cast<int>();
+double number(Object? value) => value is num ? value.toDouble() : 0;
+List<PosRecord> rows(Object? value) => (value as List).cast<PosRecord>();
+String odooDate(DateTime time) =>
+    time.toUtc().toIso8601String().substring(0, 19).replaceFirst('T', ' ');
+
+double roundTo(double value, double step, [String mode = 'HALF-UP']) {
+  final units = value.abs() / step;
+  return value.sign *
+      step *
+      switch (mode) {
+        'UP' => (units - 1e-9).ceil(),
+        'DOWN' => (units + 1e-9).floor(),
+        _ => (units + 0.5 + 1e-9).floor(),
+      };
+}
+
+class Catalog {
+  Catalog(this.data);
+  final PosRecord data;
+
+  int get config => data['config'] as int;
+  int get session => data['session'] as int;
+  int get company => data['company'] as int;
+  String get currency => data['currency'] as String;
+  int get decimals => data['decimals'] as int;
+  double get precision => number(data['precision']);
+  List<PosRecord> get products => rows(data['products']);
+  List<PosRecord> get categories => rows(data['categories']);
+  List<PosRecord> get customers => rows(data['customers']);
+  List<PosRecord> get methods => rows(data['methods']);
+  CurrencyFormat get currencyFormat => CurrencyFormat.forCode(currency);
+  String formatInput(String input) => const CurrencyFormat().format(input);
+
+  String money(num value, {bool symbol = false}) {
+    final mark = symbol ? data['symbol'] as String? ?? currency : currency;
+    final amount = currencyFormat.format(value.toStringAsFixed(decimals));
+    return symbol && data['symbol_position'] == 'after'
+        ? '$amount $mark'
+        : '$mark $amount';
+  }
+
+  double unitPrice(PosRecord product, num quantity, DateTime time) {
+    final date = odooDate(time);
+    final rule = rows(data['rules']).where((r) {
+      final variant = relation(r['product_id']);
+      final template = relation(r['product_tmpl_id']);
+      final category = relation(r['categ_id']);
+      final start = r['date_start'];
+      final end = r['date_end'];
+      return (variant == null || variant == product['id']) &&
+          (template == null ||
+              template == relation(product['product_tmpl_id'])) &&
+          (category == null ||
+              ids(product['category_path']).contains(category)) &&
+          quantity >= number(r['min_quantity']) &&
+          (start is! String || date.compareTo(start) >= 0) &&
+          (end is! String || date.compareTo(end) <= 0);
+    }).firstOrNull;
+    final listPrice = number(product['lst_price']);
+    if (rule == null) return listPrice;
+    if (rule['compute_price'] == 'fixed') return number(rule['fixed_price']);
+    final base = switch (rule['base']) {
+      'list_price' => listPrice,
+      'standard_price' => number(product['standard_price']),
+      _ => throw const FormatException(
+        'La tarifa encadena otra lista de precios.',
+      ),
+    };
+    if (rule['compute_price'] == 'percentage') {
+      return base * (1 - number(rule['percent_price']) / 100);
+    }
+    if (rule['compute_price'] != 'formula') {
+      throw const FormatException('Tipo de tarifa incompatible.');
+    }
+    // Odoo uses price_markup for cost-based formula rules.
+    final discount =
+        rule['base'] == 'standard_price' && rule.containsKey('price_markup')
+        ? -number(rule['price_markup'])
+        : number(rule['price_discount']);
+    var price = base * (1 - discount / 100);
+    final step = number(rule['price_round']);
+    if (step > 0) price = roundTo(price, step);
+    price += number(rule['price_surcharge']);
+    final min = number(rule['price_min_margin']);
+    final max = number(rule['price_max_margin']);
+    if (min != 0 && price < base + min) price = base + min;
+    if (max != 0 && price > base + max) price = base + max;
+    return price;
+  }
+
+  Quote quote(
+    Map<int, num> cart,
+    DateTime time, {
+    List<QuickSaleLine> quickItems = const [],
+  }) {
+    final lines = <PosRecord>[];
+    final taxes = <int, double>{};
+    var net = 0.0;
+    final entries = [
+      for (final item in cart.entries)
+        (id: item.key, quantity: item.value, manualPrice: null as double?),
+      for (final item in quickItems)
+        (id: item.productId, quantity: item.quantity, manualPrice: item.price),
+    ];
+    for (final entry in entries) {
+      final product = products.where((p) => p['id'] == entry.id).firstOrNull;
+      if (product == null || product['unsupported'] == true) {
+        throw const FormatException(
+          'Hay un producto que ya no está disponible en la caja.',
+        );
+      }
+      final tax = product['tax'] as PosRecord?;
+      final price =
+          entry.manualPrice ?? unitPrice(product, entry.quantity, time);
+      if (!price.isFinite || price < 0) {
+        throw const FormatException(
+          'El producto tiene un precio incompatible.',
+        );
+      }
+      final extended = price * entry.quantity;
+      final rate = number(tax?['amount']) / 100;
+      final base = tax?['price_include'] == true
+          ? extended / (1 + rate)
+          : extended;
+      final taxAmount = base * rate;
+      net += roundTo(base, precision);
+      if (tax != null) {
+        final id = tax['id'] as int;
+        final amount = data['global_tax'] == true
+            ? taxAmount
+            : roundTo(taxAmount, precision);
+        taxes.update(id, (value) => value + amount, ifAbsent: () => amount);
+      }
+      lines.add({
+        'product_id': entry.id,
+        'full_product_name': product['display_name'],
+        'qty': entry.quantity,
+        'price_unit': price,
+        if (entry.manualPrice != null) 'price_type': 'manual',
+        'price_subtotal': roundTo(base, precision),
+        'price_subtotal_incl': roundTo(base + taxAmount, precision),
+        'tax_ids': [
+          [
+            6,
+            0,
+            if (tax != null) [tax['id']] else <int>[],
+          ],
+        ],
+      });
+    }
+    final tax = taxes.values.fold(
+      0.0,
+      (total, value) => total + roundTo(value, precision),
+    );
+    return Quote(lines, roundTo(net, precision), roundTo(tax, precision));
+  }
+
+  double grossUnitPrice(PosRecord product, DateTime time) {
+    final price = unitPrice(product, 1, time);
+    final tax = product['tax'] as PosRecord?;
+    return tax?['price_include'] == true
+        ? price
+        : price * (1 + number(tax?['amount']) / 100);
+  }
+
+  double payable(Quote quote, PosRecord method) {
+    final rounding = data['rounding'] as PosRecord?;
+    if (rounding == null ||
+        (data['cash_only'] == true && method['type'] != 'cash')) {
+      return quote.total;
+    }
+    return roundTo(
+      quote.total,
+      number(rounding['rounding']),
+      rounding['rounding_method'] as String,
+    );
+  }
+}
+
+class Quote {
+  Quote(this.lines, this.net, this.tax);
+  final List<PosRecord> lines;
+  final double net;
+  final double tax;
+  double get total => net + tax;
+}
+
+class ActiveOrder {
+  ActiveOrder(
+    this.id, {
+    Map<int, num>? items,
+    List<QuickSaleLine>? quickItems,
+    this.customerId,
+  }) : items = items ?? {},
+       quickItems = quickItems ?? [];
+
+  final int id;
+  final Map<int, num> items;
+  final List<QuickSaleLine> quickItems;
+  bool get isEmpty => items.isEmpty && quickItems.isEmpty;
+  int? customerId;
+
+  factory ActiveOrder.fromJson(PosRecord data) => ActiveOrder(
+    data['id'] as int,
+    customerId: data['customer'] as int?,
+    items: (data['items'] as Map<String, dynamic>).map(
+      (key, value) => MapEntry(int.parse(key), value as num),
+    ),
+    quickItems: rows(
+      data['quick_items'] ?? [],
+    ).map(QuickSaleLine.fromJson).toList(),
+  );
+
+  PosRecord toJson() => {
+    'id': id,
+    'customer': customerId,
+    'items': items.map((id, quantity) => MapEntry(id.toString(), quantity)),
+    'quick_items': quickItems.map((item) => item.toJson()).toList(),
+  };
+}
+
+class QuickSaleLine {
+  const QuickSaleLine(this.productId, this.price, this.quantity);
+
+  final int productId;
+  final double price;
+  final int quantity;
+
+  factory QuickSaleLine.fromJson(PosRecord data) => QuickSaleLine(
+    data['product'] as int,
+    number(data['price']),
+    data['qty'] as int,
+  );
+
+  PosRecord toJson() => {'product': productId, 'price': price, 'qty': quantity};
+}
+
+double weightForPrice(double price, double unitPrice, double increment) {
+  if (!price.isFinite || !unitPrice.isFinite || price <= 0 || unitPrice <= 0) {
+    throw const FormatException('Ingresa un precio mayor que cero.');
+  }
+  final weight = roundTo(price / unitPrice, increment);
+  return weight < increment ? increment : weight;
+}
+
+PosRecord paidOrder({
+  required Catalog catalog,
+  required Quote quote,
+  required PosRecord method,
+  required DateTime time,
+  required String Function() uuid,
+  int? customer,
+  double? tendered,
+}) {
+  final amount = catalog.payable(quote, method);
+  final received = method['type'] == 'cash'
+      ? roundTo(tendered ?? amount, catalog.precision)
+      : amount;
+  if (!received.isFinite || received < amount) {
+    throw const FormatException('El efectivo recibido debe cubrir el total.');
+  }
+  final date = odooDate(time);
+  return {
+    'uuid': uuid(),
+    'session_id': catalog.session,
+    'company_id': catalog.company,
+    'pricelist_id': catalog.data['pricelist'] ?? false,
+    'partner_id': customer ?? false,
+    'date_order': date,
+    'state': 'paid',
+    'amount_tax': quote.tax,
+    'amount_total': catalog.data['cash_only'] == true ? quote.total : amount,
+    'amount_paid': amount,
+    'amount_return': roundTo(received - amount, catalog.precision),
+    'receipt_before_rounding': roundTo(quote.total, catalog.precision),
+    'receipt_rounding': roundTo(amount - quote.total, catalog.precision),
+    'lines': [
+      for (final line in quote.lines)
+        [
+          0,
+          0,
+          {...line, 'uuid': uuid()},
+        ],
+    ],
+    'payment_ids': [
+      [
+        0,
+        0,
+        {
+          'uuid': uuid(),
+          'amount': received,
+          'payment_date': date,
+          'payment_method_id': method['id'],
+        },
+      ],
+    ],
+  };
+}
+
+PosRecord cashRefundOrder(
+  Catalog current,
+  PosRecord original,
+  int id,
+  String date,
+  String Function() uuid,
+) {
+  return <String, dynamic>{
+    'uuid': uuid(),
+    'flu_refund_of': id,
+    'session_id': current.session,
+    'company_id': current.company,
+    'partner_id': relation(original['partner_id']) ?? false,
+    'pricelist_id': relation(original['pricelist_id']) ?? false,
+    'date_order': date,
+    'state': 'paid',
+    'is_refund': true,
+    'amount_total': -number(original['amount_total']),
+    'amount_paid': -number(original['amount_paid']),
+    'amount_tax': -number(original['amount_tax']),
+    'amount_return': 0,
+    'lines': [
+      for (final line in rows(original['refund_lines']))
+        [
+          0,
+          0,
+          {
+            'uuid': uuid(),
+            'refunded_orderline_id': line['id'],
+            'product_id': relation(line['product_id']),
+            'full_product_name': line['full_product_name'],
+            'qty': -number(line['qty']),
+            'price_unit': line['price_unit'],
+            'discount': line['discount'],
+            'tax_ids': [
+              [6, 0, line['tax_ids']],
+            ],
+            'price_subtotal': -number(line['price_subtotal']),
+            'price_subtotal_incl': -number(line['price_subtotal_incl']),
+          },
+        ],
+    ],
+    'payment_ids': [
+      [
+        0,
+        0,
+        {
+          'uuid': uuid(),
+          'payment_date': date,
+          'amount': -number(original['amount_paid']),
+          'payment_method_id': original['refund_method'],
+        },
+      ],
+    ],
+  };
+}

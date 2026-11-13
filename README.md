@@ -1,0 +1,71 @@
+# FluPos
+
+Punto de venta para Android. Usa una caja de Odoo 19 como origen del catálogo y registra pedidos de PdV mediante JSON-2.
+
+## Compilar
+
+Se usó Flutter estable 3.44.9 con Dart 3.12.2. Instala el SDK de Android mediante Android Studio y abre un emulador o conecta un teléfono Android.
+
+```powershell
+cd D:\Proyectos\FluPos\flu_pos
+flutter pub get
+flutter analyze
+flutter test
+flutter build apk --debug
+flutter run
+```
+
+El APK de depuración quedó en `build/app/outputs/apk/debug/app-debug.apk`. Incluye ARM de 32 y 64 bits y x86-64.
+
+## Conectar una caja
+
+1. Introduce la dirección de Odoo y espera la consulta automática. Selecciona una de las bases que publique Odoo. En el entorno de pruebas se usaron `http://192.168.101.230:8069` y `LaBase`.
+2. Introduce el usuario y la contraseña de Odoo. FluPos crea una clave temporal de un día y la guarda con Android Keystore. La contraseña se usa en el inicio de sesión y no se guarda. Usa HTTPS para despliegues fuera de la red de pruebas.
+3. Elige un punto de venta de la lista. Puedes consultar una caja cerrada en FluPos. Abre su sesión desde el Punto de venta de Odoo para cobrar.
+4. Usa **Opciones de caja → Cambiar caja o iniciar sesión** para elegir otra caja o renovar el acceso con las mismas credenciales. Para cambiar de caja, sincroniza los pedidos pendientes y vacía el carrito. Cada caja conserva su propio historial.
+
+## Vender desde el teléfono
+
+- **Productos** muestra una cuadrícula táctil, búsqueda por nombre o código y filtros por categoría. Toca una tarjeta para añadir una unidad.
+- **Carrito** reúne las cantidades, el cliente y el cobro. Antes de confirmar, revisa el importe que se registra según el método y el redondeo de caja. En efectivo, el teclado empieza en el total. El primer dígito reemplaza ese importe y la app calcula el cambio. Para tarjeta, registra un pago ya recibido mediante un medio externo.
+- **Pedidos** muestra ventas pendientes, sincronizadas y las que requieren revisión. Puedes desplegar cada pedido para ver sus líneas, UUID y el motivo de revisión. **Sincronizar** reintenta los pedidos pendientes y los que quedaron en revisión. Usa **Opciones de caja → Actualizar catálogo** para descargar cambios de Odoo.
+
+Las tres pantallas quedan en la navegación inferior, al alcance del pulgar. Las cantidades y el cobro tienen controles táctiles separados y el confirmador de pago conserva visible el importe final.
+
+## Persistencia y sincronización
+
+SQLite guarda el catálogo completo en una operación y cada venta confirmada en la cola de salida antes de limpiar el carrito. Tras reiniciar, los pedidos siguen disponibles. La app consulta la caja y revisa la cola al iniciar y cada 15 segundos mientras está abierta. FluPos conserva un UUID por pedido, línea y pago y guarda la hora de confirmación del cobro en UTC. Al sincronizar verifica también la sesión y la fecha de la venta en Odoo.
+
+Instala el módulo [FluPos Session Guard](../flu_pos_session_guard/__manifest__.py) en cada base de Odoo 19 que vaya a recibir ventas de FluPos. Copia la carpeta `flu_pos_session_guard` a un directorio de `addons_path`, actualiza la lista de aplicaciones en Odoo e instala **FluPos Session Guard**. El módulo verifica la sesión dentro de la misma transacción que registra la venta. Mientras falte el módulo, FluPos conserva las ventas localmente y muestra un aviso de instalación.
+
+Cada venta conserva los precios e impuestos usados en el cobro. Si la caja cierra y Odoo confirma que el pedido nunca llegó, FluPos lo conserva como **Sin sincronizar · Solo local** y lo excluye de futuros reintentos. Antes de cerrar una caja, verifica que el teléfono indique cero pedidos pendientes. Durante una desconexión, FluPos usa el último estado de caja conocido.
+
+El alcance probado es una caja activa a la vez, venta por unidades, una tarifa predeterminada en la moneda de la caja e impuestos porcentuales simples. Los productos con lotes, series, combos o impuestos compuestos quedan deshabilitados. Los clientes con otra tarifa o posición fiscal quedan deshabilitados. El flujo cubre cobros en efectivo con vuelto, pagos manuales y devolución completa de ventas simples en efectivo. Para devoluciones parciales o de pedidos con factura, abre el pedido en Odoo.
+
+La referencia para el flujo móvil fue la pantalla de productos de la rama oficial. [Pantalla de productos](https://github.com/odoo/odoo/blob/saas-19.1/addons/point_of_sale/static/src/app/screens/product_screen/product_screen.xml)
+
+La integración usa el pedido nativo y JSON-2. [Rama saas-19.1](https://github.com/odoo/odoo/tree/saas-19.1), [pedido PdV en 19.0](https://github.com/odoo/odoo/blob/19.0/addons/point_of_sale/models/pos_order.py) y [API JSON-2](https://www.odoo.com/documentation/19.0/developer/reference/external_api.html).
+
+
+
+
+## Escanear, imprimir y configurar
+
+- Abre **Escanear código** en Productos y concede acceso a la cámara. El escáner usa el código de barras del catálogo guardado. Aparta el código y vuelve a presentarlo para contar otra unidad.
+- Después del cobro, **Imprimir recibo** abre el cuadro de impresión de Android. Puedes usar una impresora disponible para Android o guardar un PDF.
+- En **Pedidos → Pedidos de Odoo** puedes consultar los 100 pedidos pagados más recientes de la caja, reimprimir recibos y abrir la factura fiscal cuando ya existe en Odoo. La consulta del historial remoto requiere conexión. Los recibos de ventas hechas en el dispositivo se pueden abrir desde su historial local.
+- **Configuración** permite elegir el tema, la mano dominante, el símbolo de moneda y el idioma de la app. Para añadir un idioma, registra el código en `appLanguages` y añade sus traducciones en `lib/presentation/app_language.dart`.
+- En **Configuración → Pos Cashier Tools → Agregado rápido**, elige un producto existente del catálogo. En el carrito, pulsa **+**, escribe el precio unitario, usa **×** si necesitas cambiar la cantidad y pulsa **+** para añadir la línea. La función respeta la restricción de cambios de precio configurada en Odoo.
+
+## Estructura del código
+
+- `lib/domain` contiene las reglas de precios, cobro y devolución.
+- `lib/application` coordina el carrito, los ajustes y la sincronización.
+- `lib/data` contiene la comunicación con Odoo y las migraciones de SQLite.
+- `lib/presentation` organiza las pantallas por catálogo, cobro, pedidos, ajustes y conexión.
+
+La cantidad de inventario corresponde a la última lectura de la ubicación de origen de la caja. Puede ser negativa si Odoo registra stock negativo. La cantidad del carrito se muestra a la derecha.
+
+
+
+Para personalizar otra moneda, añade su código ISO a `CurrencyFormat.overrides` en `lib/domain/currency_format.dart`. Ahí se definen los separadores de visualización y las teclas rápidas para importes enteros. Odoo proporciona la moneda de la caja, su símbolo y la precisión contable.

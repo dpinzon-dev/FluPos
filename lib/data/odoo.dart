@@ -1,0 +1,813 @@
+import 'dart:async';
+import 'dart:convert';
+import 'dart:io';
+
+import 'package:flu_pos/domain/pos.dart';
+
+class OdooError implements Exception {
+  const OdooError(this.message, [this.status]);
+  final String message;
+  final int? status;
+  @override
+  String toString() => message;
+}
+
+class SessionClosed extends OdooError {
+  const SessionClosed()
+    : super('La caja está cerrada. Abre una sesión en Odoo para vender.');
+}
+
+class SessionGuardRequired extends OdooError {
+  const SessionGuardRequired()
+    : super('Instala FluPos Session Guard en Odoo para sincronizar ventas.');
+}
+
+class Odoo {
+  Odoo(this.url, this.database, this.key) {
+    final uri = Uri.tryParse(url);
+    if (uri == null ||
+        !['http', 'https'].contains(uri.scheme) ||
+        uri.host.isEmpty ||
+        uri.userInfo.isNotEmpty ||
+        uri.hasQuery ||
+        uri.hasFragment) {
+      throw const FormatException('Introduce una URL válida de Odoo.');
+    }
+  }
+
+  final String url;
+  final String database;
+  final String key;
+  final _http = HttpClient()..connectionTimeout = const Duration(seconds: 6);
+
+  Future<dynamic> call(String model, String method, PosRecord args) async {
+    final request = await _http.postUrl(
+      Uri.parse('$url/json/2/$model/$method'),
+    );
+    request.followRedirects = false;
+    request.headers.contentType = ContentType.json;
+    request.headers.set('Authorization', 'Bearer $key');
+    request.headers.set('X-Odoo-Database', database);
+    final payload = utf8.encode(jsonEncode(args));
+    request.contentLength = payload.length;
+    request.add(payload);
+    final response = await request.close().timeout(const Duration(seconds: 12));
+    final body = await response
+        .transform(utf8.decoder)
+        .join()
+        .timeout(const Duration(seconds: 15));
+    if (response.statusCode == 401 || response.statusCode == 403) {
+      throw OdooError(
+        'Vuelve a iniciar sesión o revisa tus permisos en Odoo.',
+        response.statusCode,
+      );
+    }
+    if (response.statusCode != 200) {
+      String? message;
+      try {
+        message = (jsonDecode(body) as PosRecord)['message'] as String?;
+      } on FormatException {
+        // A proxy can send an HTML error page.
+      } on TypeError {
+        // Some errors have no JSON object.
+      }
+      if (message?.contains('FLUPOS_SESSION_CLOSED') == true) {
+        throw const SessionClosed();
+      }
+      if (method == 'sync_flupos_order' &&
+          (response.statusCode == 404 ||
+              message?.contains('sync_flupos_order') == true)) {
+        throw const SessionGuardRequired();
+      }
+      throw OdooError(
+        message ?? 'Odoo respondió HTTP ${response.statusCode}.',
+        response.statusCode,
+      );
+    }
+    return jsonDecode(body);
+  }
+
+  Future<bool> canCreateOrders(int company) async {
+    final context = {
+      'allowed_company_ids': [company],
+    };
+    final allowed = await Future.wait([
+      for (final model in ['pos.order', 'pos.order.line', 'pos.payment'])
+        call(model, 'has_access', {'operation': 'create', 'context': context}),
+    ]);
+    return allowed.every((value) => value == true);
+  }
+
+  void close() => _http.close(force: true);
+
+  Future<void> revokeAndClose() async {
+    try {
+      await call('res.users.apikeys', 'revoke', {'key': key});
+    } catch (_) {
+      // The server may restrict revocation or the key may already have expired.
+    } finally {
+      close();
+    }
+  }
+
+  Future<int> identity() async {
+    final result = await call('res.users', 'context_get', {}) as PosRecord;
+    return result['uid'] as int;
+  }
+
+  Future<List<PosRecord>> search(
+    String model,
+    List<String> fields, {
+    List<Object> domain = const [],
+    PosRecord context = const {},
+    String order = 'id',
+  }) async {
+    const pageSize = 200;
+    final result = <PosRecord>[];
+    while (true) {
+      final page = rows(
+        await call(model, 'search_read', {
+          'domain': domain,
+          'fields': fields,
+          'limit': pageSize,
+          'offset': result.length,
+          'order': order,
+          'context': context,
+        }),
+      );
+      result.addAll(page);
+      if (page.length < pageSize) return result;
+    }
+  }
+
+  Future<PosRecord> read(
+    String model,
+    int id,
+    List<String> fields, [
+    PosRecord context = const {},
+  ]) async {
+    return rows(
+      await call(model, 'read', {
+        'ids': [id],
+        'fields': fields,
+        'context': context,
+      }),
+    ).single;
+  }
+
+  Future<List<PosRecord>> configurations() =>
+      search('pos.config', ['name', 'current_session_id']);
+
+  Future<List<PosRecord>> recentOrders(Catalog catalog) async {
+    final context = {
+      'allowed_company_ids': [catalog.company],
+    };
+    return rows(
+      await call('pos.order', 'search_read', {
+        'domain': [
+          ['config_id', '=', catalog.config],
+          [
+            'state',
+            'in',
+            ['paid', 'done', 'invoiced'],
+          ],
+        ],
+        'fields': [
+          'name',
+          'uuid',
+          'date_order',
+          'amount_total',
+          'amount_paid',
+          'amount_return',
+          'amount_tax',
+          'lines',
+          'account_move',
+          'pos_reference',
+          'user_id',
+          'payment_ids',
+          'has_refundable_lines',
+        ],
+        'order': 'date_order desc, id desc',
+        'limit': 100,
+        'context': context,
+      }),
+    );
+  }
+
+  Future<PosRecord> receipt(Catalog catalog, PosRecord order) async {
+    final lines = rows(
+      await call('pos.order.line', 'read', {
+        'ids': order['lines'],
+        'fields': [
+          'full_product_name',
+          'qty',
+          'price_unit',
+          'price_subtotal_incl',
+        ],
+        'context': {
+          'allowed_company_ids': [catalog.company],
+        },
+      }),
+    );
+    final payments = rows(
+      await call('pos.payment', 'read', {
+        'ids': order['payment_ids'],
+        'fields': ['payment_method_id', 'amount', 'is_change'],
+        'context': {
+          'allowed_company_ids': [catalog.company],
+        },
+      }),
+    );
+    PosRecord rounding = {};
+    if (catalog.data['rounding'] != null) {
+      try {
+        rounding =
+            await call('pos.order', 'flupos_receipt_rounding', {
+                  'ids': [order['id']],
+                  'context': {
+                    'allowed_company_ids': [catalog.company],
+                  },
+                })
+                as PosRecord;
+      } on OdooError catch (error) {
+        if (error.status != 404 &&
+            !error.message.contains('flupos_receipt_rounding')) {
+          rethrow;
+        }
+        final total = number(order['amount_total']);
+        final paid = payments.fold<double>(
+          0,
+          (sum, line) => sum + number(line['amount']),
+        );
+        if (catalog.data['cash_only'] == true) {
+          rounding = {
+            'receipt_before_rounding': total,
+            'receipt_rounding': roundTo(paid - total, catalog.precision),
+          };
+        }
+      }
+    }
+    return {
+      ...order,
+      ...rounding,
+      'receipt_payments': payments,
+      'lines': [
+        for (final line in lines) [0, 0, line],
+      ],
+    };
+  }
+
+  Future<PosRecord> prepareCashRefund({
+    required int company,
+    required int config,
+    required Iterable<int> cashMethods,
+    required int id,
+  }) async {
+    if (!await canCreateOrders(company)) {
+      throw const OdooError(
+        'Tu usuario de Odoo no tiene permisos para registrar devoluciones.',
+      );
+    }
+    final context = {
+      'allowed_company_ids': [company],
+    };
+    final original = await read('pos.order', id, [
+      'config_id',
+      'state',
+      'is_refund',
+      'account_move',
+      'partner_id',
+      'pricelist_id',
+      'fiscal_position_id',
+      'lines',
+      'payment_ids',
+      'amount_total',
+      'amount_paid',
+      'amount_tax',
+    ], context);
+    if (relation(original['config_id']) != config ||
+        !['paid', 'done'].contains(original['state']) ||
+        original['is_refund'] == true ||
+        original['account_move'] != false ||
+        original['fiscal_position_id'] != false) {
+      throw const OdooError('Gestiona la devolución de este pedido en Odoo.');
+    }
+    final payments = rows(
+      await call('pos.payment', 'read', {
+        'ids': original['payment_ids'],
+        'fields': ['payment_method_id', 'is_change'],
+        'context': context,
+      }),
+    ).where((p) => p['is_change'] != true).toList();
+    final method = payments.singleOrNull;
+    if (method == null ||
+        !cashMethods.contains(relation(method['payment_method_id']))) {
+      throw const OdooError(
+        'Gestiona los pagos digitales o mixtos desde Odoo.',
+      );
+    }
+    final lines = rows(
+      await call('pos.order.line', 'read', {
+        'ids': original['lines'],
+        'context': context,
+        'fields': [
+          'product_id',
+          'full_product_name',
+          'qty',
+          'price_unit',
+          'price_subtotal',
+          'price_subtotal_incl',
+          'discount',
+          'tax_ids',
+          'refunded_qty',
+          'pack_lot_ids',
+          'combo_line_ids',
+          'custom_attribute_value_ids',
+        ],
+      }),
+    );
+    if (lines.isEmpty ||
+        lines.any(
+          (line) =>
+              number(line['qty']) <= 0 ||
+              number(line['refunded_qty']) != 0 ||
+              ids(line['pack_lot_ids']).isNotEmpty ||
+              ids(line['combo_line_ids']).isNotEmpty ||
+              ids(line['custom_attribute_value_ids']).isNotEmpty,
+        )) {
+      throw const OdooError(
+        'Gestiona en Odoo los pedidos con devoluciones previas o líneas especiales.',
+      );
+    }
+    return {
+      ...original,
+      'refund_lines': lines,
+      'refund_method': relation(method['payment_method_id']),
+    };
+  }
+
+  Future<Catalog> catalog(int configId) async {
+    final config = await read('pos.config', configId, [
+      'name',
+      'current_session_id',
+      'company_id',
+      'currency_id',
+      'pricelist_id',
+      'payment_method_ids',
+      'default_fiscal_position_id',
+      'iface_available_categ_ids',
+      'cash_rounding',
+      'rounding_method',
+      'only_round_cash_method',
+      'restrict_price_control',
+      'invoice_journal_id',
+      'picking_type_id',
+    ]);
+    final sessionId = relation(config['current_session_id']) ?? 0;
+    if (config['default_fiscal_position_id'] != false ||
+        config['invoice_journal_id'] == false) {
+      throw const OdooError(
+        'La caja requiere un diario de ventas y una posición fiscal predeterminada vacía.',
+      );
+    }
+    final company = relation(config['company_id'])!;
+    final pricelist = relation(config['pricelist_id']);
+    final currencyId = relation(config['currency_id'])!;
+    final context = <String, dynamic>{
+      'allowed_company_ids': [company],
+    };
+    final roundingId = relation(config['rounding_method']);
+    int? stockLocation;
+    final pickingType = relation(config['picking_type_id']);
+    if (pickingType != null) {
+      try {
+        final picking = await read('stock.picking.type', pickingType, [
+          'default_location_src_id',
+        ], context);
+        stockLocation = relation(picking['default_location_src_id']);
+      } on OdooError {
+        // A cashier can have access to the catalog without inventory access.
+      }
+    }
+    final available = ids(config['iface_available_categ_ids']);
+    final results = await Future.wait([
+      read('res.currency', currencyId, [
+        'name',
+        'rounding',
+        'decimal_places',
+        'symbol',
+        'position',
+      ]),
+      read('res.company', company, ['tax_calculation_rounding_method']),
+      search(
+        'product.product',
+        [
+          'display_name',
+          'lst_price',
+          'standard_price',
+          'taxes_id',
+          'pos_categ_ids',
+          'tracking',
+          'to_weight',
+          'uom_id',
+          'type',
+          'product_tmpl_id',
+          'categ_id',
+          'default_code',
+          'barcode',
+          'attribute_line_ids',
+          'image_128',
+          'is_storable',
+        ],
+        domain: [
+          ['available_in_pos', '=', true],
+          ['sale_ok', '=', true],
+          [
+            'company_id',
+            'in',
+            [false, company],
+          ],
+          if (available.isNotEmpty) ['pos_categ_ids', 'child_of', available],
+        ],
+        context: context,
+      ),
+      search('pos.category', [
+        'name',
+        'parent_id',
+        'color',
+      ], order: 'sequence, name, id'),
+      search(
+        'res.partner',
+        ['name', 'property_product_pricelist', 'property_account_position_id'],
+        domain: [
+          [
+            'company_id',
+            'in',
+            [false, company],
+          ],
+        ],
+        context: context,
+      ),
+      search(
+        'pos.payment.method',
+        ['name', 'type', 'use_payment_terminal', 'split_transactions'],
+        domain: [
+          ['id', 'in', ids(config['payment_method_ids'])],
+        ],
+        context: context,
+      ),
+      search(
+        'account.tax',
+        ['amount', 'amount_type', 'price_include', 'include_base_amount'],
+        domain: [
+          ['company_id', '=', company],
+        ],
+        context: {...context, 'active_test': false},
+      ),
+      search('product.category', ['parent_path']),
+      if (pricelist != null)
+        search(
+          'product.pricelist.item',
+          [
+            'product_id',
+            'product_tmpl_id',
+            'categ_id',
+            'min_quantity',
+            'date_start',
+            'date_end',
+            'compute_price',
+            'fixed_price',
+            'base',
+            'percent_price',
+            'price_discount',
+            'price_markup',
+            'price_round',
+            'price_surcharge',
+            'price_min_margin',
+            'price_max_margin',
+          ],
+          domain: [
+            ['pricelist_id', '=', pricelist],
+          ],
+          order: 'applied_on, min_quantity desc, categ_id desc, id desc',
+          context: context,
+        )
+      else
+        Future.value(<PosRecord>[]),
+      if (config['cash_rounding'] == true && roundingId != null)
+        read('account.cash.rounding', roundingId, [
+          'rounding',
+          'rounding_method',
+        ])
+      else
+        Future.value(null),
+    ]);
+    final currency = results[0] as PosRecord;
+    final productRows = rows(results[2]);
+    final weightedUnits = {
+      for (final item in productRows)
+        if (item['to_weight'] == true && relation(item['uom_id']) != null)
+          relation(item['uom_id'])!,
+    };
+    final unitRounding = <int, double>{};
+    if (weightedUnits.isNotEmpty) {
+      try {
+        final units = await search(
+          'uom.uom',
+          ['rounding'],
+          domain: [
+            ['id', 'in', weightedUnits.toList()],
+          ],
+          context: context,
+        );
+        for (final unit in units) {
+          unitRounding[unit['id'] as int] = number(unit['rounding']);
+        }
+      } on OdooError {
+        // Some cashiers can read products but cannot read unit settings.
+      }
+    }
+    final inventory = <int, num>{};
+    if (stockLocation != null) {
+      try {
+        final stock = await search(
+          'product.product',
+          ['qty_available'],
+          domain: [
+            [
+              'id',
+              'in',
+              [
+                for (final item in productRows)
+                  if (item['is_storable'] == true) item['id'],
+              ],
+            ],
+          ],
+          context: {...context, 'location': stockLocation},
+        );
+        for (final item in stock) {
+          if (item['qty_available'] case final num quantity) {
+            inventory[item['id'] as int] = quantity;
+          }
+        }
+      } on OdooError {
+        // A missing quantity is displayed without a stock badge.
+      }
+    }
+    PosRecord companyInfo = {};
+    try {
+      companyInfo = await read('res.company', company, [
+        'name',
+        'email',
+        'phone',
+        'logo_web',
+      ], context);
+    } on OdooError {
+      // The receipt can use the POS name if company details are restricted.
+    }
+    if (pricelist != null) {
+      final tariff = await read('product.pricelist', pricelist, [
+        'currency_id',
+      ], context);
+      if (relation(tariff['currency_id']) != currencyId) {
+        throw const OdooError('La tarifa debe usar la moneda de la caja.');
+      }
+    }
+    final taxById = {for (final tax in rows(results[6])) tax['id']: tax};
+    final categoryPaths = {
+      for (final category in rows(results[7]))
+        category['id']: category['parent_path'],
+    };
+    final products = <PosRecord>[];
+    for (final item in productRows) {
+      final taxList = ids(item['taxes_id']).where(taxById.containsKey).toList();
+      final tax = taxList.length == 1 ? taxById[taxList.single] : null;
+      final unsupported =
+          item['tracking'] != 'none' ||
+          item['type'] == 'combo' ||
+          taxList.length > 1 ||
+          (tax != null &&
+              (tax['amount_type'] != 'percent' ||
+                  number(tax['amount']) < 0 ||
+                  tax['include_base_amount'] == true));
+      products.add({
+        ...item,
+        'uom_rounding': unitRounding[relation(item['uom_id'])],
+        'qty_available': inventory[item['id']],
+        'category_path':
+            (categoryPaths[relation(item['categ_id'])] as String? ?? '')
+                .split('/')
+                .map(int.tryParse)
+                .whereType<int>()
+                .toList(),
+        'tax': tax,
+        'unsupported': unsupported,
+      });
+    }
+    final methods = rows(results[5])
+        .where(
+          (m) =>
+              ['cash', 'bank'].contains(m['type']) &&
+              m['use_payment_terminal'] == false &&
+              m['split_transactions'] == false,
+        )
+        .toList();
+    if (methods.isEmpty) {
+      throw const OdooError('Configura efectivo o un método manual en Odoo.');
+    }
+    return Catalog({
+      'config': configId,
+      'session': sessionId,
+      'session_closed':
+          await sessionState(sessionId, configId, company) != 'opened',
+      'name': config['name'],
+      'company': company,
+      'currency': currency['name'],
+      'can_sell': await canCreateOrders(company),
+      'can_set_price':
+          config['restrict_price_control'] != true ||
+          await call('res.users', 'has_group', {
+                'ids': [await identity()],
+                'group_ext_id': 'point_of_sale.group_pos_manager',
+              }) ==
+              true,
+      'receipt_company': companyInfo,
+      'decimals': currency['decimal_places'],
+      'symbol': currency['symbol'],
+      'symbol_position': currency['position'],
+      'precision': currency['rounding'],
+      'pricelist': pricelist,
+      'products': products,
+      'categories': results[3],
+      'customers': results[4],
+      'methods': methods,
+      'rules': results[8],
+      'rounding': results[9],
+      'cash_only': config['only_round_cash_method'],
+      'global_tax':
+          (results[1] as PosRecord)['tax_calculation_rounding_method'] ==
+          'round_globally',
+    });
+  }
+
+  Future<PosRecord?> send(
+    PosRecord order,
+    int config,
+    double precision, {
+    bool reviewOnly = false,
+  }) async {
+    final context = <String, dynamic>{
+      'allowed_company_ids': [order['company_id']],
+    };
+    final domain = [
+      ['uuid', '=', order['uuid']],
+    ];
+    final fields = [
+      'name',
+      'pos_reference',
+      'user_id',
+      'state',
+      'config_id',
+      'session_id',
+      'date_order',
+      'amount_total',
+      'amount_paid',
+      'amount_return',
+      'amount_tax',
+      'partner_id',
+      'lines',
+      'payment_ids',
+    ];
+    final state = await sessionState(
+      order['session_id'] as int,
+      config,
+      order['company_id'] as int,
+    );
+    Future<List<PosRecord>> findOrder() =>
+        search('pos.order', fields, domain: domain, context: context);
+    var matches = await findOrder();
+    if (matches.isEmpty) {
+      if (state != 'opened') throw const SessionClosed();
+      if (reviewOnly) return null;
+      if (order['flu_refund_of'] case final int original) {
+        await prepareCashRefund(
+          company: order['company_id'] as int,
+          config: config,
+          cashMethods: [
+            (order['payment_ids'] as List).single[2]['payment_method_id']
+                as int,
+          ],
+          id: original,
+        );
+      } else if (!await canCreateOrders(order['company_id'] as int)) {
+        throw const OdooError(
+          'Tu usuario de Odoo no tiene permisos para registrar ventas.',
+        );
+      }
+      final wireOrder =
+          {...order, 'amount_return': -number(order['amount_return'])}
+            ..remove('flu_refund_of')
+            ..remove('receipt_method')
+            ..remove('receipt_rounding')
+            ..remove('receipt_before_rounding');
+      try {
+        await call('pos.order', 'sync_flupos_order', {
+          'order': wireOrder,
+          'config_id': config,
+          'context': context,
+        });
+      } on SessionClosed {
+        matches = await findOrder();
+        if (matches.isEmpty) rethrow;
+      }
+      if (matches.isEmpty) matches = await findOrder();
+    }
+    final saved = matches.singleOrNull;
+    bool same(Object? first, Object? second) =>
+        (number(first) - number(second)).abs() < precision / 2;
+    if (saved == null ||
+        !['paid', 'done', 'invoiced'].contains(saved['state']) ||
+        relation(saved['config_id']) != config ||
+        relation(saved['session_id']) != order['session_id'] ||
+        saved['date_order'] != order['date_order'] ||
+        !same(saved['amount_total'], order['amount_total']) ||
+        !same(saved['amount_paid'], order['amount_paid']) ||
+        !same(saved['amount_return'], order['amount_return']) ||
+        !same(saved['amount_tax'], order['amount_tax']) ||
+        relation(saved['partner_id']) !=
+            (order['partner_id'] == false ? null : order['partner_id'])) {
+      throw const OdooError('Odoo devolvió un pedido que requiere revisión.');
+    }
+    final remoteLines = rows(
+      await call('pos.order.line', 'read', {
+        'ids': saved['lines'],
+        'fields': ['uuid', 'product_id', 'qty', 'price_unit'],
+        'context': context,
+      }),
+    );
+    final remotePayments = rows(
+      await call('pos.payment', 'read', {
+        'ids': saved['payment_ids'],
+        'fields': ['uuid', 'amount', 'payment_method_id', 'is_change'],
+        'context': context,
+      }),
+    );
+    final lines = (order['lines'] as List)
+        .map((command) => command[2] as PosRecord)
+        .toList();
+    final payment = (order['payment_ids'] as List).single[2] as PosRecord;
+    final change = number(order['amount_return']);
+    final receipts = remotePayments
+        .where((p) => p['is_change'] != true)
+        .toList();
+    final returns = remotePayments
+        .where((p) => p['is_change'] == true)
+        .toList();
+    if (remoteLines.length != lines.length ||
+        !lines.every(
+          (line) => remoteLines.any(
+            (remote) =>
+                remote['uuid'] == line['uuid'] &&
+                relation(remote['product_id']) == line['product_id'] &&
+                (number(remote['qty']) - number(line['qty'])).abs() < .000001 &&
+                (number(remote['price_unit']) - number(line['price_unit']))
+                        .abs() <
+                    0.000001,
+          ),
+        ) ||
+        receipts.length != 1 ||
+        receipts.single['uuid'] != payment['uuid'] ||
+        relation(receipts.single['payment_method_id']) !=
+            payment['payment_method_id'] ||
+        !same(receipts.single['amount'], payment['amount']) ||
+        (change == 0
+            ? returns.isNotEmpty
+            : returns.length != 1 ||
+                  !same(returns.single['amount'], -change))) {
+      throw const OdooError('Las líneas o el pago de Odoo requieren revisión.');
+    }
+    return saved;
+  }
+
+  Future<String?> sessionState(int session, int config, int company) async {
+    if (session == 0) return null;
+    final matches = await search(
+      'pos.session',
+      ['state'],
+      domain: [
+        ['id', '=', session],
+        ['config_id', '=', config],
+      ],
+      context: {
+        'allowed_company_ids': [company],
+      },
+    );
+    return matches.singleOrNull?['state'] as String?;
+  }
+
+  Future<int?> currentSession(int config) async => relation(
+    (await read('pos.config', config, [
+      'current_session_id',
+    ]))['current_session_id'],
+  );
+}

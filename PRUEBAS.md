@@ -1,0 +1,52 @@
+# Informe de pruebas
+
+## Cierre de caja, redondeo y agregado rápido
+
+El 13 de noviembre de 2026 se instaló **FluPos Session Guard** en la base de pruebas LaBase. Tanto desde la consola de Odoo como mediante JSON-2 con el usuario de pruebas, el módulo rechazó un pedido de la sesión cerrada 50 mientras la sesión 51 seguía abierta. Una venta de prueba conservó la sesión 51, la hora de venta enviada y el precio manual. Se revirtió la transacción y se comprobó que la venta de prueba no quedó registrada. Para un recibo histórico, el módulo devolvió COP 39.552 antes de redondear y un ajuste de COP −2.
+
+Las 14 pruebas de Flutter pasaron. Incluyen la exclusión de ventas locales del contador de pendientes, el rechazo de un envío a una caja cerrada, el teclado rápido COP, la persistencia de precios manuales por línea y el redondeo en el HTML de impresión. El análisis estático terminó sin incidencias.
+
+En el emulador Android se cambió el idioma a inglés, se abrió la ayuda, se eligió «Sin registro» del catálogo y se añadió una línea de dos unidades a COP 5.000 por unidad. El APK de depuración incluye ARM de 32 y 64 bits y x86-64.
+
+Entorno de prueba del 12 de noviembre de 2026. Flutter 3.44.9 estable, Dart 3.12.2, Odoo 19.0 y caja 1 en la sesión 51, con moneda COP.
+
+| Comprobación | Resultado |
+| --- | --- |
+| Análisis estático de `lib` y `test` | Sin incidencias |
+| Pruebas de Flutter | 3 aprobadas. Tarifa por cantidad, impuesto y redondeo. Precio histórico y UUID del pedido. Selección de método en la pantalla de cobro. |
+| Autenticación | La contraseña abrió una sesión web. JSON-2 rechazó la cookie con HTTP 401. Una clave temporal de la misma cuenta permitió identificar al usuario y usar JSON-2. |
+| Descarga JSON-2 | 11 productos, 6 clientes, 4 categorías y 2 métodos compatibles antes de crear los datos de prueba. |
+| Pedido de prueba desde Dart | Odoo registró el pedido 243 como pagado por COP 12.050, con impuesto COP 1.923, una línea y un pago. El producto pasó de COP 10.123 a COP 12.000 antes del envío. La línea conservó COP 10.123. |
+| Reintento desde Dart | Reenviar el UUID `715862a7-30b8-4235-806c-da7295d19583` por el cliente y por el método nativo conservó el ID 243. |
+| APK de depuración | Compilado e instalado en el emulador Android x86-64, con pantalla de 1080 × 2400. Gradle compiló con la caché local después de un error TLS al descargar la distribución. |
+| Uso táctil y cobro offline | La app cargó el catálogo, permitió añadir un producto, cambiar la cantidad a dos, buscar un cliente y confirmar efectivo en modo avión con Wi-Fi y datos desactivados. |
+| Persistencia | Con la red aún desactivada, forcé el cierre de la app y volví a abrirla. Conservó el pedido pendiente, las dos unidades, COP 24.100 y el UUID `09f8287e-0fa6-4f53-af57-06c89540629c`. |
+| Sincronización y reintento en Android | La app sincronizó automáticamente al recuperar la red y mostró cero pendientes. Después de pulsar **Sincronizar**, Odoo siguió devolviendo un solo pedido para el cliente de prueba, el 244, referencia `My Company - 000003`. |
+| Precio e importes en Odoo | El pedido 244 registró dos unidades a COP 10.123, impuesto COP 3.847 y un pago en efectivo de COP 24.100. El precio del producto había cambiado a COP 12.000 antes de recuperar la red. |
+| Actualización y filtros | Después de actualizar el catálogo desde la app, el producto mostró COP 14.280 con impuesto. Al elegir **Carnes**, la cuadrícula mostró los productos de esa categoría. |
+
+El indicador de nube refleja el último contacto con Odoo. Con la cola vacía, una desconexión se refleja al intentar actualizar el catálogo o sincronizar.
+
+## Reproducir en Android
+
+1. Conecta FluPos con una caja abierta y comprueba que aparecen productos, categorías y clientes.
+2. Desactiva Wi-Fi y datos en Android. Añade un producto, cambia su cantidad, selecciona un cliente de prueba y confirma el cobro. Comprueba que el pedido aparece pendiente.
+3. Fuerza el cierre de FluPos y vuelve a abrirla sin red. El pedido debe conservar el UUID, los artículos y el importe.
+4. Restablece la red y espera el reintento automático. Comprueba que el pedido muestra la referencia de Odoo.
+5. Busca el UUID en `pos.order` mediante JSON-2 y comprueba que hay un solo registro pagado. Comprueba las líneas y el pago, y repite la sincronización.
+
+## Inicio de sesión con credenciales
+
+El cliente Dart consultó el servidor de pruebas y recibió las bases LaBase y test. Rechazó una contraseña incorrecta. Con las credenciales correctas, el asistente nativo de Odoo generó una clave temporal, JSON-2 listó My Company y se descargaron 13 productos. La clave de esta prueba se revocó al terminar. El servidor tenía una sola caja disponible para la cuenta de prueba.
+
+El APK actualizado se instaló en el emulador x86-64. La prueba táctil encontró las bases desde el formulario, seleccionó LaBase, inició sesión con usuario y contraseña, eligió My Company y confirmó la carga del catálogo. El análisis estático terminó limpio y las tres pruebas automatizadas pasaron. La cuenta de prueba tenía una sola caja, por lo que el cambio entre dos cajas no se ejercitó contra ese servidor.
+
+## Catálogo, efectivo y devoluciones
+
+El servidor de pruebas entregó ocho miniaturas y cuatro colores de categoría. La variante «esencia» (ID 8) se pudo cotizar con precio base COP 3.900. El cliente recuperó 100 pedidos remotos y reconstruyó el recibo del pedido 244. Odoo verificó la venta de prueba 248 con COP 20.000 recibidos, COP 14.300 netos y COP 5.700 de vuelto. La devolución completa quedó como pedido 249 por COP 14.300. Reenviar esa devolución devolvió el mismo ID.
+
+El APK de depuración x86-64 compiló e instaló en el emulador. La navegación de catálogo a Configuración general y el acceso a la pantalla del escáner se comprobaron allí. El análisis estático quedó limpio y pasaron las tres pruebas, incluida la del teclado de cobro que reemplaza el valor inicial, bloquea pagos insuficientes y muestra el vuelto. Quedan por comprobar una lectura con código físico, su sonido y una impresión en una impresora real.
+
+## Reorganización, teclado e inventario
+
+El análisis estático quedó limpio y pasaron las tres pruebas de Flutter. La prueba de cobro comprobó el separador de miles, el botón 000, el borrado completo con C, el bloqueo de pagos insuficientes y el cambio. El APK x86-64 compiló e instaló sobre la versión anterior. En el emulador se comprobó el orden de los tres botones para ambas manos. En Odoo se verificó el inventario de cinco productos en la ubicación de la caja y se recuperó un ticket con su número y pago. La impresión en una impresora física queda pendiente.

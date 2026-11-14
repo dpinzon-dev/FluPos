@@ -31,6 +31,8 @@ class _PaymentSheetState extends State<PaymentSheet> {
 
   @override
   Widget build(BuildContext context) {
+    final theme = Theme.of(context);
+    final colors = theme.colorScheme;
     final catalog = widget.catalog;
     final method = selected ?? catalog.methods.first;
     final due = catalog.payable(widget.quote, method);
@@ -82,6 +84,7 @@ class _PaymentSheetState extends State<PaymentSheet> {
               ListTile(
                 contentPadding: EdgeInsets.zero,
                 title: Text(context.tr('Efectivo recibido')),
+                subtitleTextStyle: theme.textTheme.headlineSmall,
                 subtitle: Text(
                   digits == null
                       ? catalog.money(due, symbol: widget.symbol)
@@ -100,26 +103,26 @@ class _PaymentSheetState extends State<PaymentSheet> {
                   context
                       .tr('Faltan {amount}')
                       .replaceFirst('{amount}', catalog.money(due - received)),
-                  style: TextStyle(color: Theme.of(context).colorScheme.error),
+                  style: TextStyle(color: colors.error),
                 )
               else
                 ListTile(
-                  tileColor: const Color(0xFFFFE08A),
+                  tileColor: colors.secondaryContainer,
                   shape: RoundedRectangleBorder(
                     borderRadius: BorderRadius.circular(10),
                   ),
                   contentPadding: const EdgeInsets.symmetric(horizontal: 12),
                   title: Text(
                     context.tr('Cambio'),
-                    style: const TextStyle(color: Color(0xFF412E00)),
+                    style: TextStyle(color: colors.onSecondaryContainer),
                   ),
                   trailing: Text(
                     catalog.money(
                       roundTo(received - due, catalog.precision),
                       symbol: widget.symbol,
                     ),
-                    style: Theme.of(context).textTheme.titleLarge?.copyWith(
-                      color: const Color(0xFF412E00),
+                    style: theme.textTheme.titleLarge?.copyWith(
+                      color: colors.onSecondaryContainer,
                       fontWeight: FontWeight.bold,
                     ),
                   ),

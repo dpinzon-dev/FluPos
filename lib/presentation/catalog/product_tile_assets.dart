@@ -72,8 +72,8 @@ class ProductTile extends StatelessWidget {
                             alignment: Alignment.centerLeft,
                             child: _ImageLabel(
                               label: 'Stock $stock',
-                              background: const Color(0xFF172321),
-                              foreground: Colors.white,
+                              background: colors.inverseSurface,
+                              foreground: colors.onInverseSurface,
                             ),
                           ),
                         )

@@ -49,14 +49,17 @@ class _QuickAddSheetState extends State<QuickAddSheet> {
   Widget build(BuildContext context) {
     final catalog = widget.catalog;
     final price = double.tryParse(priceDigits) ?? 0;
+    final formattedPrice = catalog.currencyFormat.format(
+      priceDigits.isEmpty ? '0' : priceDigits,
+    );
     final quantity = int.tryParse(quantityDigits) ?? 0;
     final item = QuickSaleLine(widget.product['id'] as int, price, quantity);
     final total = price > 0 && quantity > 0
         ? catalog.quote({}, DateTime.now(), quickItems: [item]).total
         : 0.0;
+    final theme = Theme.of(context);
     final keypad = Expanded(
       child: NumericKeypad(
-        keyHeight: 57,
         bottomKeys: editingQuantity
             ? const ['0', '00', '000']
             : catalog.currencyFormat.keypad(catalog.decimals),
@@ -66,14 +69,14 @@ class _QuickAddSheetState extends State<QuickAddSheet> {
     final actions = Column(
       children: [
         sideButton(
-          height: 48,
+          height: NumericKeypad.keyHeight,
           tooltip: context.tr('Borrar un dígito'),
           onPressed: () => key('⌫'),
           icon: const Icon(Icons.backspace_outlined),
         ),
-        const SizedBox(height: 6),
+        const SizedBox(height: 8),
         sideButton(
-          height: 96,
+          height: NumericKeypad.keyHeight,
           emphasized: editingQuantity,
           tooltip: context.tr('Cantidad'),
           onPressed: () => setState(() {
@@ -82,15 +85,15 @@ class _QuickAddSheetState extends State<QuickAddSheet> {
           }),
           icon: const Text('×', style: TextStyle(fontSize: 24)),
         ),
-        const SizedBox(height: 6),
+        const SizedBox(height: 8),
         sideButton(
-          height: 96,
+          height: 2 * NumericKeypad.keyHeight + 8,
           emphasized: true,
           tooltip: context.tr('Agregar al carrito'),
           onPressed: price > 0 && quantity > 0
               ? () => Navigator.pop(context, item)
               : null,
-          icon: const Icon(Icons.add),
+          icon: const Icon(Icons.add_rounded, size: 32),
         ),
       ],
     );
@@ -117,11 +120,14 @@ class _QuickAddSheetState extends State<QuickAddSheet> {
                   child: ListTile(
                     dense: true,
                     selected: !editingQuantity,
-                    title: Text(context.tr('Precio unitario')),
-                    subtitle: Text(
-                      catalog.currencyFormat.format(
-                        priceDigits.isEmpty ? '0' : priceDigits,
-                      ),
+                    titleTextStyle: theme.textTheme.headlineSmall?.copyWith(
+                      fontWeight: FontWeight.w600,
+                      fontFeatures: const [FontFeature.tabularFigures()],
+                    ),
+                    title: Text(
+                      formattedPrice,
+                      semanticsLabel:
+                          '${context.tr('Precio unitario')}: $formattedPrice',
                     ),
                     onTap: () => setState(() => editingQuantity = false),
                   ),
@@ -163,8 +169,9 @@ class _QuickAddSheetState extends State<QuickAddSheet> {
     bool emphasized = false,
   }) {
     final style = IconButton.styleFrom(
-      fixedSize: Size(48, height),
-      shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(10)),
+      fixedSize: Size(56, height),
+      visualDensity: VisualDensity.standard,
+      shape: NumericKeypad.keyShape,
     );
     return emphasized
         ? IconButton.filled(

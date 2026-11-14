@@ -17,6 +17,8 @@ class FluPos extends StatefulWidget {
 }
 
 class _FluPosState extends State<FluPos> {
+  static const wine = Color(0xFF682F4D);
+
   final register = Register();
   late final Future<void> ready = register.open();
 
@@ -36,15 +38,18 @@ class _FluPosState extends State<FluPos> {
       themeMode: register.themeMode,
       darkTheme: ThemeData(
         colorScheme: ColorScheme.fromSeed(
-          seedColor: const Color(0xFF346254),
+          seedColor: wine,
           brightness: Brightness.dark,
         ),
       ),
       title: 'FluPos',
       debugShowCheckedModeBanner: false,
       theme: ThemeData(
-        colorScheme: ColorScheme.fromSeed(seedColor: const Color(0xFF346254)),
-        scaffoldBackgroundColor: const Color(0xFFF5F6F1),
+        colorScheme: ColorScheme.fromSeed(
+          seedColor: wine,
+          primary: wine,
+          onPrimary: Colors.white,
+        ),
         cardTheme: const CardThemeData(elevation: 0, margin: EdgeInsets.zero),
         inputDecorationTheme: const InputDecorationTheme(
           border: OutlineInputBorder(),

@@ -23,47 +23,61 @@ class NumericKeypad extends StatelessWidget {
     super.key,
     required this.bottomKeys,
     required this.onKey,
-    this.keyHeight,
   });
+
+  static const keyHeight = 64.0;
+  static final keyShape = RoundedRectangleBorder(
+    borderRadius: BorderRadius.circular(16),
+  );
+
   final List<String> bottomKeys;
   final ValueChanged<String> onKey;
-  final double? keyHeight;
 
   @override
-  Widget build(BuildContext context) => Column(
-    children: [
-      for (final row in [
-        const ['1', '2', '3'],
-        const ['4', '5', '6'],
-        const ['7', '8', '9'],
-        bottomKeys,
-      ])
-        Row(
-          children: [
-            for (final key in row)
-              Expanded(
-                child: Padding(
-                  padding: const EdgeInsets.all(3),
-                  child: key.isEmpty
-                      ? const SizedBox()
-                      : OutlinedButton(
-                          style: keyHeight == null
-                              ? null
-                              : OutlinedButton.styleFrom(
-                                  minimumSize: Size(0, keyHeight!),
-                                  padding: EdgeInsets.zero,
-                                  tapTargetSize:
-                                      MaterialTapTargetSize.shrinkWrap,
-                                ),
-                          onPressed: () => onKey(key),
-                          child: Text(key),
-                        ),
+  Widget build(BuildContext context) {
+    final theme = Theme.of(context);
+    final colors = theme.colorScheme;
+    final keyStyle = OutlinedButton.styleFrom(
+      minimumSize: const Size(0, keyHeight),
+      padding: const EdgeInsets.symmetric(horizontal: 4),
+      visualDensity: VisualDensity.standard,
+      backgroundColor: colors.surfaceContainerHighest,
+      foregroundColor: colors.onSurface,
+      side: BorderSide.none,
+      shape: keyShape,
+      textStyle: theme.textTheme.headlineSmall?.copyWith(
+        fontWeight: FontWeight.w600,
+        fontFeatures: const [FontFeature.tabularFigures()],
+      ),
+    );
+    return Column(
+      children: [
+        for (final row in [
+          const ['1', '2', '3'],
+          const ['4', '5', '6'],
+          const ['7', '8', '9'],
+          bottomKeys,
+        ])
+          Row(
+            children: [
+              for (final key in row)
+                Expanded(
+                  child: Padding(
+                    padding: const EdgeInsets.all(3),
+                    child: key.isEmpty
+                        ? const SizedBox()
+                        : OutlinedButton(
+                            style: keyStyle,
+                            onPressed: () => onKey(key),
+                            child: Text(key),
+                          ),
+                  ),
                 ),
-              ),
-          ],
-        ),
-    ],
-  );
+            ],
+          ),
+      ],
+    );
+  }
 }
 
 class WeightSheet extends StatefulWidget {
@@ -121,6 +135,7 @@ class _WeightSheetState extends State<WeightSheet> {
             ),
             Text(widget.title, style: Theme.of(context).textTheme.bodyLarge),
             ListTile(
+              titleTextStyle: Theme.of(context).textTheme.headlineSmall,
               title: Text(
                 '${widget.format(current.isEmpty ? '0' : current)} ${widget.unit}',
               ),

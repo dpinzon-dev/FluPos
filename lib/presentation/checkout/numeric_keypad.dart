@@ -53,9 +53,9 @@ class NumericKeypad extends StatelessWidget {
     return Column(
       children: [
         for (final row in [
-          const ['1', '2', '3'],
-          const ['4', '5', '6'],
           const ['7', '8', '9'],
+          const ['4', '5', '6'],
+          const ['1', '2', '3'],
           bottomKeys,
         ])
           Row(

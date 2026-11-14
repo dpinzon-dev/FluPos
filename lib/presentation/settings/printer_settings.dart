@@ -97,6 +97,13 @@ class PrinterSettings extends StatelessWidget {
           },
         ),
         if (direct) ...[
+          SwitchListTile(
+            title: Text(context.tr('Imprimir logo en Bluetooth')),
+            value: settings['print_logo'] == true,
+            onChanged: (value) => register.saveSettings(
+              printSettings: {...settings, 'print_logo': value},
+            ),
+          ),
           ListTile(
             title: Text(context.tr('Impresora Bluetooth')),
             subtitle: Text(settings['name'] as String),

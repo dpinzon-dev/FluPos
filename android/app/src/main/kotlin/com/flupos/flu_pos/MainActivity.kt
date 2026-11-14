@@ -3,8 +3,10 @@ package com.flupos.flu_pos
 import android.content.Context
 import android.content.Intent
 import android.net.Uri
-import android.media.AudioManager
-import android.media.ToneGenerator
+import android.os.Build
+import android.os.VibrationEffect
+import android.os.Vibrator
+import android.os.VibratorManager
 import android.print.PrintManager
 import android.webkit.WebView
 import android.webkit.WebViewClient
@@ -14,7 +16,6 @@ import io.flutter.plugin.common.MethodChannel
 
 class MainActivity : FlutterActivity() {
     private var receiptView: WebView? = null
-    private var tone: ToneGenerator? = null
     private val bluetoothPrinter by lazy { BluetoothReceiptPrinter(this) }
 
     override fun configureFlutterEngine(flutterEngine: FlutterEngine) {
@@ -27,6 +28,7 @@ class MainActivity : FlutterActivity() {
                         call.argument<String>("address").orEmpty(),
                         call.argument<Int>("width") ?: 384,
                         call.argument<List<Map<String, Any>>>("lines").orEmpty(),
+                        call.argument<ByteArray>("logo"),
                         result
                     )
                     "open" -> {
@@ -39,12 +41,8 @@ class MainActivity : FlutterActivity() {
                             result.error("open", "Navegador no disponible", null)
                         }
                     }
-                    "beep" -> {
-                        runCatching {
-                            val player = tone ?: ToneGenerator(AudioManager.STREAM_MUSIC, 75)
-                                .also { tone = it }
-                            player.startTone(ToneGenerator.TONE_PROP_BEEP, 130)
-                        }
+                    "scanFeedback" -> {
+                        vibrateForScan()
                         result.success(null)
                     }
                     "print" -> {
@@ -70,6 +68,21 @@ class MainActivity : FlutterActivity() {
             }
     }
 
+    @Suppress("DEPRECATION")
+    private fun vibrateForScan() {
+        val vibrator = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
+            getSystemService(VibratorManager::class.java)?.defaultVibrator
+        } else {
+            getSystemService(VIBRATOR_SERVICE) as? Vibrator
+        }
+        if (vibrator?.hasVibrator() != true) return
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
+            vibrator.vibrate(VibrationEffect.createOneShot(55, VibrationEffect.DEFAULT_AMPLITUDE))
+        } else {
+            vibrator.vibrate(55L)
+        }
+    }
+
     override fun onRequestPermissionsResult(requestCode: Int, permissions: Array<out String>, grantResults: IntArray) {
         super.onRequestPermissionsResult(requestCode, permissions, grantResults)
         bluetoothPrinter.permissionResult(requestCode)
@@ -78,7 +91,6 @@ class MainActivity : FlutterActivity() {
     override fun onDestroy() {
         bluetoothPrinter.close()
         receiptView?.destroy()
-        tone?.release()
         super.onDestroy()
     }
 }

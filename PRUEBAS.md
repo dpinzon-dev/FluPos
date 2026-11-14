@@ -1,5 +1,13 @@
 # Informe de pruebas
 
+## Datos del recibo y respuesta del escáner
+
+En LaBase se verificó que Odoo devuelve los campos fiscales de la empresa y el cliente asociado a un pedido histórico. Las pruebas de Flutter comprueban el NIT en el HTML de impresión y los datos del cliente y de la empresa en la salida enviada al canal Bluetooth.
+
+## Avisos de catálogo de Odoo
+
+Se actualizó FluPos Session Guard a 19.0.1.1.0 en LaBase. Una petición JSON-2 que ya esperaba recibió el aviso de un producto nuevo y FluPos cargó su precio. Al consultar desde el último aviso guardado, recuperó el cambio de nombre y precio. Un ajuste de inventario se recibió como aviso de stock y se actualizó la cantidad a 3 sin descargar la ficha completa. Se dejó el inventario de prueba en cero y se archivó el producto. FluPos quitó el producto archivado del catálogo.
+
 ## Escaneo, peso y búsqueda de tickets
 
 Pasaron 16 pruebas de Flutter y el análisis estático. La prueba del queso usa el precio de COP 23,8 por gramo leído en Odoo y reproduce el resultado de 375 g para COP 9.000. En Odoo de pruebas se encontró un pedido existente por su referencia. Una comprobación del estado de la sesión tardó 67 ms en esa red. La confirmación del cobro limita esa consulta a 650 ms y guarda la venta antes de sincronizar.

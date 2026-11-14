@@ -35,7 +35,13 @@ class _ScannerPageState extends State<ScannerPage> {
   bool movingWindow = false;
 
   Future<void> scan(BarcodeCapture capture) async {
-    if (editing || movingWindow || !mounted || !camera.value.isRunning) return;
+    if (editing ||
+        movingWindow ||
+        !mounted ||
+        !camera.value.isRunning ||
+        widget.register.saving) {
+      return;
+    }
     final code = capture.barcodes.firstOrNull?.rawValue;
     if (code == null || code.isEmpty) return;
     final now = DateTime.now();
@@ -61,6 +67,7 @@ class _ScannerPageState extends State<ScannerPage> {
       try {
         if (product['unsupported'] != false) throw const FormatException();
         if (product['to_weight'] == true) {
+          unawaited(vibrateForScan());
           editing = true;
           try {
             if (!await widget.onWeightedProduct(product) || !mounted) return;
@@ -73,12 +80,10 @@ class _ScannerPageState extends State<ScannerPage> {
         } else {
           catalog.quote({id: (register.cart[id] ?? 0) + 1}, DateTime.now());
           register.quantity(id, 1);
+          unawaited(vibrateForScan());
           label = '$label ×${register.cart[id]}';
         }
         success = true;
-        unawaited(
-          const MethodChannel('flupos/device').invokeMethod<void>('beep'),
-        );
       } on FormatException {
         label = '$label · ${context.tr('No disponible')}';
       }
@@ -91,6 +96,18 @@ class _ScannerPageState extends State<ScannerPage> {
     hide = Timer(const Duration(seconds: 2), () {
       if (mounted) setState(() => notice = null);
     });
+  }
+
+  Future<void> vibrateForScan() async {
+    try {
+      await const MethodChannel(
+        'flupos/device',
+      ).invokeMethod<void>('scanFeedback');
+    } on MissingPluginException {
+      await HapticFeedback.mediumImpact();
+    } on PlatformException {
+      await HapticFeedback.mediumImpact();
+    }
   }
 
   @override

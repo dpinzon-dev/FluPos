@@ -29,6 +29,7 @@ class Catalog {
   int get company => data['company'] as int;
   String get currency => data['currency'] as String;
   int get decimals => data['decimals'] as int;
+  int get inputDecimals => currencyFormat.inputDecimals(decimals);
   double get precision => number(data['precision']);
   List<PosRecord> get products => rows(data['products']);
   List<PosRecord> get categories => rows(data['categories']);

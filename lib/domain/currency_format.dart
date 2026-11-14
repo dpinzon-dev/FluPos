@@ -5,21 +5,29 @@ class CurrencyFormat {
     this.groupSeparator = '.',
     this.decimalSeparator = ',',
     this.wholeAmountKeys = const ['0', '', ''],
+    this.wholeAmountInput = false,
   });
 
   final String groupSeparator;
   final String decimalSeparator;
   final List<String> wholeAmountKeys;
+  final bool wholeAmountInput;
 
   static const overrides = {
-    'COP': CurrencyFormat(wholeAmountKeys: ['0', '00', '000']),
+    'COP': CurrencyFormat(
+      wholeAmountKeys: ['0', '00', '000'],
+      wholeAmountInput: true,
+    ),
   };
 
   static CurrencyFormat forCode(String code) =>
-      overrides[code] ?? const CurrencyFormat();
+      overrides[code.trim().toUpperCase()] ?? const CurrencyFormat();
 
-  List<String> keypad(int decimals) =>
-      decimals == 0 ? wholeAmountKeys : ['0', decimalSeparator, ''];
+  int inputDecimals(int decimals) => wholeAmountInput ? 0 : decimals;
+
+  List<String> keypad(int decimals) => inputDecimals(decimals) == 0
+      ? wholeAmountKeys
+      : ['0', decimalSeparator, ''];
 
   String format(String input) {
     final parts = input.split('.');

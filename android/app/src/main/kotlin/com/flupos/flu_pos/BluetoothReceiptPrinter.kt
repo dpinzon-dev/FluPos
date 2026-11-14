@@ -6,14 +6,17 @@ import android.app.Activity
 import android.bluetooth.BluetoothManager
 import android.content.pm.PackageManager
 import android.graphics.Bitmap
+import android.graphics.BitmapFactory
 import android.graphics.Canvas
 import android.graphics.Color
+import android.graphics.Rect
 import android.graphics.Typeface
 import android.os.Build
 import android.text.Layout
 import android.text.StaticLayout
 import android.text.TextPaint
 import io.flutter.plugin.common.MethodChannel
+import java.io.ByteArrayOutputStream
 import java.io.OutputStream
 import java.util.UUID
 import java.util.concurrent.Executors
@@ -65,7 +68,7 @@ class BluetoothReceiptPrinter(private val activity: Activity) {
         if (permitted) listDevices(result) else result.error("bluetooth_permission", null, null)
     }
 
-    fun print(address: String, width: Int, lines: List<Map<String, Any>>, result: MethodChannel.Result) {
+    fun print(address: String, width: Int, lines: List<Map<String, Any>>, logo: ByteArray?, result: MethodChannel.Result) {
         if (!permitted) {
             result.error("bluetooth_permission", null, null)
             return
@@ -80,14 +83,21 @@ class BluetoothReceiptPrinter(private val activity: Activity) {
                 }
                 val printer = bluetooth.bondedDevices.firstOrNull { it.address == address }
                     ?: error("Printer not paired")
+                val job = ByteArrayOutputStream().apply {
+                    write(byteArrayOf(0x1B, 0x40, 0x1D, 0x4C, 0, 0, 0x1D, 0x57, width.toByte(), (width shr 8).toByte()))
+                    if (logo != null) writeLogo(this, width, logo)
+                    for (line in lines) writeLine(this, width, line)
+                    write(byteArrayOf(0x0A, 0x0A, 0x0A))
+                }.toByteArray()
                 printer.createRfcommSocketToServiceRecord(serialPort).use { socket ->
                     val timeout = timeouts.schedule({ runCatching { socket.close() } }, 20, TimeUnit.SECONDS)
                     try {
                         socket.connect()
                         val output = socket.outputStream
-                        output.write(byteArrayOf(0x1B, 0x40, 0x1D, 0x4C, 0, 0, 0x1D, 0x57, width.toByte(), (width shr 8).toByte()))
-                        for (line in lines) writeLine(output, width, line)
-                        output.write(byteArrayOf(0x0A))
+                        for (offset in job.indices step 512) {
+                            output.write(job, offset, minOf(512, job.size - offset))
+                            if (offset + 512 < job.size) Thread.sleep(8)
+                        }
                         output.flush()
                     } finally {
                         timeout.cancel(false)
@@ -117,25 +127,51 @@ class BluetoothReceiptPrinter(private val activity: Activity) {
             if (line["center"] == true) Layout.Alignment.ALIGN_CENTER else Layout.Alignment.ALIGN_NORMAL)
         val amount = right?.let { layout(it, rightWidth, Layout.Alignment.ALIGN_OPPOSITE) }
         val height = maxOf(left.height, amount?.height ?: 0) + 3
+        writeRaster(output, width, height) { canvas ->
+            left.draw(canvas)
+            if (amount != null) {
+                canvas.translate((width - rightWidth).toFloat(), 0f)
+                amount.draw(canvas)
+            }
+        }
+    }
+
+    private fun writeLogo(output: OutputStream, width: Int, encoded: ByteArray) {
+        val bitmap = BitmapFactory.decodeByteArray(encoded, 0, encoded.size) ?: return
+        try {
+            val scale = minOf((width * .65f) / bitmap.width, 96f / bitmap.height, 1f)
+            val imageWidth = (bitmap.width * scale).toInt().coerceAtLeast(1)
+            val height = (bitmap.height * scale).toInt().coerceAtLeast(1)
+            val left = (width - imageWidth) / 2
+            val target = Rect(left, 0, left + imageWidth, height)
+            writeRaster(output, width, height + 6, bandHeight = 24) { canvas ->
+                canvas.drawBitmap(bitmap, null, target, TextPaint(android.graphics.Paint.FILTER_BITMAP_FLAG))
+            }
+        } finally {
+            bitmap.recycle()
+        }
+    }
+
+    private fun writeRaster(
+        output: OutputStream, width: Int, height: Int, bandHeight: Int = 96, draw: (Canvas) -> Unit
+    ) {
         val bytesPerRow = width / 8
         val pixels = IntArray(width)
-        for (top in 0 until height step 96) {
-            val rows = minOf(96, height - top)
+        for (top in 0 until height step bandHeight) {
+            val rows = minOf(bandHeight, height - top)
             val bitmap = Bitmap.createBitmap(width, rows, Bitmap.Config.ARGB_8888)
             try {
                 val canvas = Canvas(bitmap)
                 canvas.drawColor(Color.WHITE)
                 canvas.translate(0f, -top.toFloat())
-                left.draw(canvas)
-                if (amount != null) {
-                    canvas.translate((width - rightWidth).toFloat(), 0f)
-                    amount.draw(canvas)
-                }
+                draw(canvas)
                 val raster = ByteArray(bytesPerRow * rows)
                 for (y in 0 until rows) {
                     bitmap.getPixels(pixels, 0, width, 0, y, width, 1)
                     for (x in 0 until width) {
-                        if (Color.red(pixels[x]) < 155) {
+                        val pixel = pixels[x]
+                        val luminance = Color.red(pixel) * 299 + Color.green(pixel) * 587 + Color.blue(pixel) * 114
+                        if (luminance < 155000) {
                             val index = y * bytesPerRow + x / 8
                             raster[index] = (raster[index].toInt() or (0x80 shr (x % 8))).toByte()
                         }

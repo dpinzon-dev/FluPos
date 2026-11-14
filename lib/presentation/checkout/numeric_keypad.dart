@@ -70,6 +70,7 @@ class WeightSheet extends StatefulWidget {
   const WeightSheet({
     super.key,
     required this.title,
+    required this.productName,
     required this.unit,
     required this.decimals,
     required this.bottomKeys,
@@ -79,6 +80,7 @@ class WeightSheet extends StatefulWidget {
     this.decimalKey = ',',
   });
   final String title;
+  final String productName;
   final String unit;
   final int decimals;
   final List<String> bottomKeys;
@@ -113,7 +115,11 @@ class _WeightSheetState extends State<WeightSheet> {
           crossAxisAlignment: CrossAxisAlignment.stretch,
           mainAxisSize: MainAxisSize.min,
           children: [
-            Text(widget.title, style: Theme.of(context).textTheme.titleLarge),
+            Text(
+              widget.productName,
+              style: Theme.of(context).textTheme.titleLarge,
+            ),
+            Text(widget.title, style: Theme.of(context).textTheme.bodyLarge),
             ListTile(
               title: Text(
                 '${widget.format(current.isEmpty ? '0' : current)} ${widget.unit}',

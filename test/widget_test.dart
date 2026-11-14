@@ -6,6 +6,7 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:flu_pos/domain/currency_format.dart';
 import 'package:flu_pos/application/register.dart';
 import 'package:flu_pos/data/odoo.dart';
+import 'package:flu_pos/domain/catalog_navigation.dart';
 import 'package:flu_pos/presentation/catalog/product_tile_assets.dart';
 import 'package:flu_pos/presentation/checkout/quick_add_sheet.dart';
 import 'package:flu_pos/presentation/settings/printer_settings.dart';
@@ -63,7 +64,12 @@ class ClosingOdoo extends Odoo {
   Future<bool> canCreateOrders(int company) async => true;
 
   @override
-  Future<dynamic> call(String model, String method, PosRecord args) async {
+  Future<dynamic> call(
+    String model,
+    String method,
+    PosRecord args, {
+    Duration responseTimeout = const Duration(seconds: 12),
+  }) async {
     if (model == 'pos.session' && method == 'search_read') {
       return <PosRecord>[
         {'id': 51, 'state': state},
@@ -82,6 +88,62 @@ class ClosingOdoo extends Odoo {
 }
 
 void main() {
+  test(
+    'COP conserva las teclas 00 y 000 con precisión contable de dos decimales',
+    () {
+      final catalog = Catalog({
+        ...fixture.data,
+        'decimals': 2,
+        'precision': .01,
+      });
+      expect(catalog.currencyFormat.keypad(catalog.decimals), [
+        '0',
+        '00',
+        '000',
+      ]);
+      expect(catalog.inputDecimals, 0);
+      expect(catalog.money(1.25), 'COP 1,25');
+    },
+  );
+
+  test(
+    'el catálogo filtra los descendientes y prioriza favoritos y secuencia',
+    () {
+      final navigation = CatalogNavigation([
+        {'id': 1, 'parent_id': false},
+        {
+          'id': 2,
+          'parent_id': [1, 'Carnes'],
+        },
+        {
+          'id': 3,
+          'parent_id': [2, 'Pollo'],
+        },
+        {'id': 4, 'parent_id': false},
+      ], []);
+      expect(navigation.children(null).map((row) => row['id']), [1, 4]);
+      expect(navigation.children(1).map((row) => row['id']), [2]);
+      expect(
+        navigation.includes({
+          'pos_categ_ids': [3],
+        }, 1),
+        isTrue,
+      );
+      expect(
+        navigation.includes({
+          'pos_categ_ids': [3],
+        }, 4),
+        isFalse,
+      );
+      final products = <PosRecord>[
+        {'id': 1, 'name': 'A', 'pos_sequence': 20},
+        {'id': 2, 'name': 'B', 'pos_sequence': 10},
+        {'id': 3, 'name': 'C', 'pos_sequence': 30, 'is_favorite': true},
+      ]..sort(comparePosProducts);
+      expect(products.map((row) => row['id']), [3, 2, 1]);
+    },
+  );
+
   testWidgets(
     'los ajustes explican cómo actualizar si falta el canal de impresión',
     (tester) async {
@@ -151,11 +213,19 @@ void main() {
           supportedLocales: const [Locale('es')],
           localizationsDelegates: GlobalMaterialLocalizations.delegates,
           home: ReceiptPage(
-            catalog: Catalog({...fixture.data, 'name': 'Caja'}),
+            catalog: Catalog({
+              ...fixture.data,
+              'name': 'Caja',
+              'receipt_company': {'name': 'Tienda', 'vat': '900000123-4'},
+            }),
             order: {
               'uuid': 'uuid-local',
               'date_order': odooDate(time),
               'receipt_local_code': code,
+              'receipt_customer': {
+                'name': 'Cliente de prueba',
+                'vat': '101234567',
+              },
               'lines': [],
             },
             printer: const {'direct': true, 'address': '00:11:22:33:44:55'},
@@ -173,6 +243,14 @@ void main() {
       expect(methods.single.method, 'printDirect');
       final args = methods.single.arguments as Map;
       expect(args['width'], 384);
+      expect(
+        (args['lines'] as List).map((line) => line['text']),
+        containsAll([
+          'Cliente: Cliente de prueba',
+          'NIT: 101234567',
+          'NIT: 900000123-4',
+        ]),
+      );
       expect(
         (args['lines'] as List).any((line) => line['text'] == 'Ticket $code'),
         true,
@@ -337,7 +415,11 @@ void main() {
           supportedLocales: const [Locale('es')],
           localizationsDelegates: GlobalMaterialLocalizations.delegates,
           home: ReceiptPage(
-            catalog: Catalog({...fixture.data, 'name': 'Caja'}),
+            catalog: Catalog({
+              ...fixture.data,
+              'name': 'Caja',
+              'receipt_company': {'name': 'Tienda', 'vat': '900000123-4'},
+            }),
             order: order,
           ),
         ),
@@ -354,7 +436,12 @@ void main() {
       await tester.pump();
       expect(
         html,
-        allOf(contains('Redondeo'), contains('COP 10'), contains('COP 1.200')),
+        allOf(
+          contains('Redondeo'),
+          contains('COP 10'),
+          contains('COP 1.200'),
+          contains('NIT: 900000123-4'),
+        ),
       );
       expect(order['date_order'], '2026-11-12 12:00:00');
     },

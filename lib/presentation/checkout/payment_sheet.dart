@@ -89,8 +89,8 @@ class _PaymentSheetState extends State<PaymentSheet> {
                 ),
                 trailing: OutlinedButton(
                   onPressed: () {
-                    digits ??= due.toStringAsFixed(catalog.decimals);
-                    enter(widget.backspace ? '⌫' : 'C', catalog.decimals);
+                    digits ??= due.toStringAsFixed(catalog.inputDecimals);
+                    enter(widget.backspace ? '⌫' : 'C', catalog.inputDecimals);
                   },
                   child: Text(widget.backspace ? '⌫' : 'C'),
                 ),
@@ -128,7 +128,7 @@ class _PaymentSheetState extends State<PaymentSheet> {
                 bottomKeys: catalog.currencyFormat.keypad(catalog.decimals),
                 onKey: (key) => enter(
                   key == catalog.currencyFormat.decimalSeparator ? ',' : key,
-                  catalog.decimals,
+                  catalog.inputDecimals,
                 ),
               ),
             ],

@@ -23,6 +23,23 @@ class SessionGuardRequired extends OdooError {
 }
 
 class Odoo {
+  static const receiptContactFields = [
+    'name',
+    'vat',
+    'street',
+    'street2',
+    'city',
+    'state_id',
+    'zip',
+    'country_id',
+    'email',
+    'phone',
+  ];
+  static const receiptCustomerFields = [
+    ...receiptContactFields,
+    'parent_name',
+    'pos_contact_address',
+  ];
   Odoo(this.url, this.database, this.key) {
     final uri = Uri.tryParse(url);
     if (uri == null ||
@@ -40,7 +57,12 @@ class Odoo {
   final String key;
   final _http = HttpClient()..connectionTimeout = const Duration(seconds: 6);
 
-  Future<dynamic> call(String model, String method, PosRecord args) async {
+  Future<dynamic> call(
+    String model,
+    String method,
+    PosRecord args, {
+    Duration responseTimeout = const Duration(seconds: 12),
+  }) async {
     final request = await _http.postUrl(
       Uri.parse('$url/json/2/$model/$method'),
     );
@@ -51,7 +73,7 @@ class Odoo {
     final payload = utf8.encode(jsonEncode(args));
     request.contentLength = payload.length;
     request.add(payload);
-    final response = await request.close().timeout(const Duration(seconds: 12));
+    final response = await request.close().timeout(responseTimeout);
     final body = await response
         .transform(utf8.decoder)
         .join()
@@ -194,6 +216,7 @@ class Odoo {
           'account_move',
           'pos_reference',
           'user_id',
+          'partner_id',
           'payment_ids',
           'has_refundable_lines',
         ],
@@ -213,6 +236,7 @@ class Odoo {
           'qty',
           'price_unit',
           'price_subtotal_incl',
+          'product_uom_id',
         ],
         'context': {
           'allowed_company_ids': [catalog.company],
@@ -260,11 +284,39 @@ class Odoo {
     return {
       ...order,
       ...rounding,
+      'receipt_customer': await receiptCustomer(catalog, order['partner_id']),
       'receipt_payments': payments,
       'lines': [
         for (final line in lines) [0, 0, line],
       ],
     };
+  }
+
+  Future<PosRecord?> receiptCustomer(Catalog catalog, Object? partner) async {
+    final id = relation(partner);
+    if (id == null) return null;
+    final fallback =
+        rows(
+          catalog.data['customers'] ?? [],
+        ).where((row) => row['id'] == id).firstOrNull ??
+        {'name': (partner as List).last};
+    try {
+      final matches = await search(
+        'res.partner',
+        receiptCustomerFields,
+        domain: [
+          ['id', '=', id],
+        ],
+        context: {
+          'allowed_company_ids': [catalog.company],
+          'active_test': false,
+        },
+      );
+      return matches.singleOrNull ?? fallback;
+    } on OdooError catch (error) {
+      if (error.status != 403) rethrow;
+      return fallback;
+    }
   }
 
   Future<PosRecord> prepareCashRefund({
@@ -356,6 +408,210 @@ class Odoo {
     };
   }
 
+  Future<PosRecord> catalogChanges(int config, int? after) async {
+    return await call(
+          'pos.config',
+          'flupos_catalog_changes',
+          {'config_id': config, 'after': after},
+          responseTimeout: const Duration(seconds: 32),
+        )
+        as PosRecord;
+  }
+
+  Future<Catalog> refreshProducts(Catalog current, List<int> changed) async {
+    final data = current.data;
+    if (!data.containsKey('available_categories')) {
+      return catalog(current.config);
+    }
+    final products = await _catalogProductRows(
+      current.company,
+      ids(data['available_categories']),
+      changed: changed,
+    );
+    final refreshed = await _catalogProducts(
+      products,
+      current.company,
+      data['stock_location'] as int?,
+      {for (final row in rows(data['product_taxes'])) row['id']: row},
+      {
+        for (final row in rows(data['product_category_paths']))
+          row['id']: row['parent_path'],
+      },
+    );
+    final byId = {
+      for (final product in current.products) product['id']: product,
+    };
+    for (final id in changed) {
+      byId.remove(id);
+    }
+    for (final product in refreshed) {
+      byId[product['id']] = product;
+    }
+    return Catalog({...data, 'products': byId.values.toList()});
+  }
+
+  Future<Catalog> refreshStock(Catalog current, List<int> changed) async {
+    final location = current.data['stock_location'] as int?;
+    if (location == null) return current;
+    final productIds = changed.toSet();
+    final inventory = await _catalogInventory(current.company, location, [
+      for (final product in current.products)
+        if (productIds.contains(product['id']) &&
+            product['is_storable'] == true)
+          product['id'] as int,
+    ]);
+    if (inventory.isEmpty) return current;
+    return Catalog({
+      ...current.data,
+      'products': [
+        for (final product in current.products)
+          if (inventory.containsKey(product['id']))
+            {...product, 'qty_available': inventory[product['id']]}
+          else
+            product,
+      ],
+    });
+  }
+
+  Future<Map<int, num>> _catalogInventory(
+    int company,
+    int? location,
+    List<int> products,
+  ) async {
+    if (location == null || products.isEmpty) return {};
+    try {
+      final stock = await search(
+        'product.product',
+        ['qty_available'],
+        domain: [
+          ['id', 'in', products],
+        ],
+        context: {
+          'allowed_company_ids': [company],
+          'location': location,
+        },
+      );
+      return {
+        for (final item in stock)
+          if (item['qty_available'] case final num quantity)
+            item['id'] as int: quantity,
+      };
+    } on OdooError catch (error) {
+      if (error.status != 403) rethrow;
+      return {};
+    }
+  }
+
+  Future<List<PosRecord>> _catalogProductRows(
+    int company,
+    List<int> available, {
+    List<int>? changed,
+  }) => search(
+    'product.product',
+    [
+      'display_name',
+      'name',
+      'pos_sequence',
+      'is_favorite',
+      'lst_price',
+      'standard_price',
+      'taxes_id',
+      'pos_categ_ids',
+      'tracking',
+      'to_weight',
+      'uom_id',
+      'type',
+      'product_tmpl_id',
+      'categ_id',
+      'default_code',
+      'barcode',
+      'attribute_line_ids',
+      'image_128',
+      'is_storable',
+    ],
+    domain: [
+      ['available_in_pos', '=', true],
+      ['sale_ok', '=', true],
+      [
+        'company_id',
+        'in',
+        [false, company],
+      ],
+      if (available.isNotEmpty) ['pos_categ_ids', 'child_of', available],
+      if (changed != null) ['id', 'in', changed],
+    ],
+    context: {
+      'allowed_company_ids': [company],
+    },
+  );
+
+  Future<List<PosRecord>> _catalogProducts(
+    List<PosRecord> productRows,
+    int company,
+    int? stockLocation,
+    Map<dynamic, PosRecord> taxById,
+    Map<dynamic, dynamic> categoryPaths,
+  ) async {
+    final context = {
+      'allowed_company_ids': [company],
+    };
+    final weightedUnits = {
+      for (final item in productRows)
+        if (item['to_weight'] == true && relation(item['uom_id']) != null)
+          relation(item['uom_id'])!,
+    };
+    final unitRounding = <int, double>{};
+    if (weightedUnits.isNotEmpty) {
+      try {
+        final units = await search(
+          'uom.uom',
+          ['rounding'],
+          domain: [
+            ['id', 'in', weightedUnits.toList()],
+          ],
+          context: context,
+        );
+        for (final unit in units) {
+          unitRounding[unit['id'] as int] = number(unit['rounding']);
+        }
+      } on OdooError {
+        // Some cashiers can read products but cannot read unit settings.
+      }
+    }
+    final inventory = await _catalogInventory(company, stockLocation, [
+      for (final item in productRows)
+        if (item['is_storable'] == true) item['id'] as int,
+    ]);
+    final products = <PosRecord>[];
+    for (final item in productRows) {
+      final taxList = ids(item['taxes_id']).where(taxById.containsKey).toList();
+      final tax = taxList.length == 1 ? taxById[taxList.single] : null;
+      final unsupported =
+          item['tracking'] != 'none' ||
+          item['type'] == 'combo' ||
+          taxList.length > 1 ||
+          (tax != null &&
+              (tax['amount_type'] != 'percent' ||
+                  number(tax['amount']) < 0 ||
+                  tax['include_base_amount'] == true));
+      products.add({
+        ...item,
+        'uom_rounding': unitRounding[relation(item['uom_id'])],
+        'qty_available': inventory[item['id']],
+        'category_path':
+            (categoryPaths[relation(item['categ_id'])] as String? ?? '')
+                .split('/')
+                .map(int.tryParse)
+                .whereType<int>()
+                .toList(),
+        'tax': tax,
+        'unsupported': unsupported,
+      });
+    }
+
+    return products;
+  }
+
   Future<Catalog> catalog(int configId) async {
     final config = await read('pos.config', configId, [
       'name',
@@ -366,12 +622,15 @@ class Odoo {
       'payment_method_ids',
       'default_fiscal_position_id',
       'iface_available_categ_ids',
+      'limit_categories',
       'cash_rounding',
       'rounding_method',
       'only_round_cash_method',
       'restrict_price_control',
       'invoice_journal_id',
       'picking_type_id',
+      'receipt_header',
+      'receipt_footer',
     ]);
     final sessionId = relation(config['current_session_id']) ?? 0;
     if (config['default_fiscal_position_id'] != false ||
@@ -399,7 +658,9 @@ class Odoo {
         // A cashier can have access to the catalog without inventory access.
       }
     }
-    final available = ids(config['iface_available_categ_ids']);
+    final available = config['limit_categories'] == true
+        ? ids(config['iface_available_categ_ids'])
+        : <int>[];
     final results = await Future.wait([
       read('res.currency', currencyId, [
         'name',
@@ -409,46 +670,20 @@ class Odoo {
         'position',
       ]),
       read('res.company', company, ['tax_calculation_rounding_method']),
-      search(
-        'product.product',
-        [
-          'display_name',
-          'lst_price',
-          'standard_price',
-          'taxes_id',
-          'pos_categ_ids',
-          'tracking',
-          'to_weight',
-          'uom_id',
-          'type',
-          'product_tmpl_id',
-          'categ_id',
-          'default_code',
-          'barcode',
-          'attribute_line_ids',
-          'image_128',
-          'is_storable',
-        ],
-        domain: [
-          ['available_in_pos', '=', true],
-          ['sale_ok', '=', true],
-          [
-            'company_id',
-            'in',
-            [false, company],
-          ],
-          if (available.isNotEmpty) ['pos_categ_ids', 'child_of', available],
-        ],
-        context: context,
-      ),
+      _catalogProductRows(company, available),
       search('pos.category', [
         'name',
         'parent_id',
+        'sequence',
         'color',
       ], order: 'sequence, name, id'),
       search(
         'res.partner',
-        ['name', 'property_product_pricelist', 'property_account_position_id'],
+        [
+          ...receiptCustomerFields,
+          'property_product_pricelist',
+          'property_account_position_id',
+        ],
         domain: [
           [
             'company_id',
@@ -514,64 +749,25 @@ class Odoo {
     ]);
     final currency = results[0] as PosRecord;
     final productRows = rows(results[2]);
-    final weightedUnits = {
-      for (final item in productRows)
-        if (item['to_weight'] == true && relation(item['uom_id']) != null)
-          relation(item['uom_id'])!,
-    };
-    final unitRounding = <int, double>{};
-    if (weightedUnits.isNotEmpty) {
-      try {
-        final units = await search(
-          'uom.uom',
-          ['rounding'],
-          domain: [
-            ['id', 'in', weightedUnits.toList()],
-          ],
-          context: context,
-        );
-        for (final unit in units) {
-          unitRounding[unit['id'] as int] = number(unit['rounding']);
-        }
-      } on OdooError {
-        // Some cashiers can read products but cannot read unit settings.
-      }
-    }
-    final inventory = <int, num>{};
-    if (stockLocation != null) {
-      try {
-        final stock = await search(
-          'product.product',
-          ['qty_available'],
-          domain: [
-            [
-              'id',
-              'in',
-              [
-                for (final item in productRows)
-                  if (item['is_storable'] == true) item['id'],
-              ],
-            ],
-          ],
-          context: {...context, 'location': stockLocation},
-        );
-        for (final item in stock) {
-          if (item['qty_available'] case final num quantity) {
-            inventory[item['id'] as int] = quantity;
-          }
-        }
-      } on OdooError {
-        // A missing quantity is displayed without a stock badge.
-      }
-    }
     PosRecord companyInfo = {};
+    Object? cashier;
+    try {
+      cashier = (await read('res.users', await identity(), ['name']))['name'];
+    } on OdooError {
+      // Odoo can still return the cashier on the synchronized order.
+    }
     try {
       companyInfo = await read('res.company', company, [
-        'name',
-        'email',
-        'phone',
+        ...receiptContactFields,
         'logo_web',
+        'website',
+        'country_code',
       ], context);
+      final countryId = relation(companyInfo['country_id']);
+      if (countryId != null) {
+        final country = await read('res.country', countryId, ['vat_label']);
+        companyInfo['vat_label'] = country['vat_label'];
+      }
     } on OdooError {
       // The receipt can use the POS name if company details are restricted.
     }
@@ -588,32 +784,6 @@ class Odoo {
       for (final category in rows(results[7]))
         category['id']: category['parent_path'],
     };
-    final products = <PosRecord>[];
-    for (final item in productRows) {
-      final taxList = ids(item['taxes_id']).where(taxById.containsKey).toList();
-      final tax = taxList.length == 1 ? taxById[taxList.single] : null;
-      final unsupported =
-          item['tracking'] != 'none' ||
-          item['type'] == 'combo' ||
-          taxList.length > 1 ||
-          (tax != null &&
-              (tax['amount_type'] != 'percent' ||
-                  number(tax['amount']) < 0 ||
-                  tax['include_base_amount'] == true));
-      products.add({
-        ...item,
-        'uom_rounding': unitRounding[relation(item['uom_id'])],
-        'qty_available': inventory[item['id']],
-        'category_path':
-            (categoryPaths[relation(item['categ_id'])] as String? ?? '')
-                .split('/')
-                .map(int.tryParse)
-                .whereType<int>()
-                .toList(),
-        'tax': tax,
-        'unsupported': unsupported,
-      });
-    }
     final methods = rows(results[5])
         .where(
           (m) =>
@@ -642,12 +812,26 @@ class Odoo {
               }) ==
               true,
       'receipt_company': companyInfo,
+      'receipt_cashier': cashier,
+      'receipt_header': config['receipt_header'],
+      'catalog_order_version': 1,
+      'receipt_footer': config['receipt_footer'],
       'decimals': currency['decimal_places'],
       'symbol': currency['symbol'],
       'symbol_position': currency['position'],
       'precision': currency['rounding'],
       'pricelist': pricelist,
-      'products': products,
+      'products': await _catalogProducts(
+        productRows,
+        company,
+        stockLocation,
+        taxById,
+        categoryPaths,
+      ),
+      'stock_location': stockLocation,
+      'available_categories': available,
+      'product_taxes': rows(results[6]),
+      'product_category_paths': rows(results[7]),
       'categories': results[3],
       'customers': results[4],
       'methods': methods,
@@ -720,7 +904,9 @@ class Odoo {
             ..remove('receipt_rounding')
             ..remove('receipt_before_rounding')
             ..remove('receipt_local_code')
-            ..remove('receipt_remote_name');
+            ..remove('receipt_remote_name')
+            ..remove('receipt_customer')
+            ..remove('receipt_cashier');
       try {
         await call('pos.order', 'sync_flupos_order', {
           'order': wireOrder,

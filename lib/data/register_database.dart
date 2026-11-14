@@ -2,13 +2,16 @@ import 'dart:convert';
 import 'package:sqflite/sqflite.dart';
 import 'package:flu_pos/domain/pos.dart';
 
+String registerScope(PosRecord profile) =>
+    jsonEncode([profile['url'], profile['db'], profile['uid']]);
+
 Future<Database> openRegisterDatabase() async {
   return openDatabase(
     '${await getDatabasesPath()}/flupos.db',
-    version: 7,
+    version: 8,
     onCreate: (db, _) async {
       await db.execute(
-        'CREATE TABLE active_orders (config INTEGER PRIMARY KEY, payload TEXT NOT NULL)',
+        'CREATE TABLE active_orders (scope TEXT NOT NULL, config INTEGER NOT NULL, payload TEXT NOT NULL, PRIMARY KEY (scope, config))',
       );
       await db.execute(
         'CREATE TABLE settings (id INTEGER PRIMARY KEY, theme TEXT, symbol INTEGER, backspace INTEGER, left_handed INTEGER, weight_price INTEGER, language TEXT, quick_products TEXT, weight_grams INTEGER, printer TEXT)',
@@ -17,7 +20,7 @@ Future<Database> openRegisterDatabase() async {
         'CREATE TABLE register (id INTEGER PRIMARY KEY, profile TEXT NOT NULL, catalog TEXT NOT NULL)',
       );
       await db.execute(
-        'CREATE TABLE outbox (uuid TEXT PRIMARY KEY, date TEXT NOT NULL, payload TEXT NOT NULL, remote TEXT, error TEXT, blocked INTEGER NOT NULL DEFAULT 0, config INTEGER)',
+        'CREATE TABLE outbox (uuid TEXT PRIMARY KEY, date TEXT NOT NULL, payload TEXT NOT NULL, remote TEXT, error TEXT, blocked INTEGER NOT NULL DEFAULT 0, config INTEGER, scope TEXT NOT NULL)',
       );
     },
     onUpgrade: (db, oldVersion, _) async {
@@ -60,6 +63,39 @@ Future<Database> openRegisterDatabase() async {
           'ALTER TABLE settings ADD COLUMN weight_grams INTEGER',
         );
         await db.execute('ALTER TABLE settings ADD COLUMN printer TEXT');
+      }
+      if (oldVersion < 8) {
+        final saved = (await db.query('register')).singleOrNull;
+        final scope = saved == null
+            ? ''
+            : registerScope(
+                jsonDecode(saved['profile'] as String) as PosRecord,
+              );
+        await db.execute(
+          "ALTER TABLE outbox ADD COLUMN scope TEXT NOT NULL DEFAULT ''",
+        );
+        await db.update('outbox', {'scope': scope});
+        await db.execute(
+          'ALTER TABLE active_orders RENAME TO legacy_active_orders',
+        );
+        await db.execute(
+          'CREATE TABLE active_orders (scope TEXT NOT NULL, config INTEGER NOT NULL, payload TEXT NOT NULL, PRIMARY KEY (scope, config))',
+        );
+        await db.execute(
+          'INSERT INTO active_orders (scope, config, payload) SELECT ?, config, payload FROM legacy_active_orders',
+          [scope],
+        );
+        await db.execute('DROP TABLE legacy_active_orders');
+        final settings = (await db.query('settings')).singleOrNull;
+        if (settings?['quick_products'] case final String json) {
+          final previous = jsonDecode(json) as PosRecord;
+          await db.update('settings', {
+            'quick_products': jsonEncode({
+              for (final entry in previous.entries)
+                '$scope:${entry.key}': entry.value,
+            }),
+          });
+        }
       }
     },
   );

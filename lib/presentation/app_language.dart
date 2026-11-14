@@ -10,6 +10,14 @@ extension AppLanguage on BuildContext {
 
 const _translations = {
   'en': {
+    'Cerrar sesión': 'Sign out',
+    'Los pedidos y carritos locales estarán disponibles cuando vuelvas a conectar esta cuenta y caja.':
+        'Local orders and carts will be available when you reconnect this account and register.',
+    'Espera a que termine la operación.': 'Wait for the operation to finish.',
+    'Imprimir logo en Bluetooth': 'Print logo over Bluetooth',
+    'Cliente': 'Customer',
+    'Agregar peso': 'Add weight',
+    'Identificación fiscal': 'Tax ID',
     'Configuración': 'Settings',
     'Idioma': 'Language',
     'Borrar un dígito al cobrar': 'Delete one digit at checkout',

@@ -40,7 +40,7 @@ class _QuickAddSheetState extends State<QuickAddSheet> {
       priceDigits = editNumber(
         priceDigits,
         input == widget.catalog.currencyFormat.decimalSeparator ? ',' : input,
-        widget.catalog.decimals,
+        widget.catalog.inputDecimals,
       );
     }
   });

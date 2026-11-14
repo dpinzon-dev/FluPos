@@ -48,6 +48,108 @@ class _ReceiptPageState extends State<ReceiptPage> {
 
   PosRecord get company => catalog.data['receipt_company'] as PosRecord? ?? {};
 
+  PosRecord? get customer {
+    if (order['receipt_customer'] case final PosRecord snapshot) {
+      return snapshot;
+    }
+    final partner = order['partner_id'];
+    final id = partner is int ? partner : relation(partner);
+    if (id == null) return null;
+    return rows(
+          catalog.data['customers'] ?? [],
+        ).where((row) => row['id'] == id).firstOrNull ??
+        (partner is List ? {'name': partner.last} : null);
+  }
+
+  String? textValue(Object? value) =>
+      value is String && value.trim().isNotEmpty ? value.trim() : null;
+
+  List<String> contactText(Iterable<Object?> values) =>
+      values.map(textValue).whereType<String>().toList();
+
+  List<String> address(PosRecord contact) {
+    final formatted = textValue(contact['pos_contact_address']);
+    if (formatted != null) return contactText(formatted.split('\n'));
+    final state = contact['state_id'];
+    return [
+      ...contactText([contact['street'], contact['street2']]),
+      contactText([
+        contact['city'],
+        if (state is List && state.isNotEmpty) state.last,
+        contact['zip'],
+      ]).join(', '),
+    ].where((line) => line.isNotEmpty).toList();
+  }
+
+  String? taxId(BuildContext context, PosRecord contact) {
+    final value = textValue(contact['vat']);
+    if (value == null) return null;
+    final label =
+        textValue(company['vat_label']) ??
+        (company['country_code'] == 'CO' || catalog.currency == 'COP'
+            ? 'NIT'
+            : context.tr('Identificación fiscal'));
+    return '$label: $value';
+  }
+
+  String? get logo {
+    final value = company['logo_web'];
+    return value is String && RegExp(r'^[A-Za-z0-9+/=]+$').hasMatch(value)
+        ? value
+        : null;
+  }
+
+  Uint8List? get logoBytes {
+    final encoded = logo;
+    if (encoded == null) return null;
+    try {
+      return base64Decode(encoded);
+    } on FormatException {
+      return null;
+    }
+  }
+
+  List<String> receiptHeading(BuildContext context) {
+    final cashier = order['user_id'];
+    final cashierName = textValue(
+      cashier is List ? cashier.last : order['receipt_cashier'],
+    );
+    final client = customer;
+    final clientName = client == null
+        ? ''
+        : contactText([client['parent_name'], client['name']]).join(', ');
+    return [
+      'Ticket $receiptNumber',
+      receiptDate(context),
+      ...contactText([catalog.data['receipt_header']]),
+      if (cashierName != null) '${context.tr('Atendido por')} $cashierName',
+      if (client != null) ...[
+        if (clientName.isNotEmpty) '${context.tr('Cliente')}: $clientName',
+        ...address(client),
+        ...contactText([
+          taxId(context, client),
+          client['phone'],
+          client['email'],
+        ]),
+      ],
+    ];
+  }
+
+  List<String> receiptFooter(BuildContext context) => [
+    ...contactText([
+      catalog.data['receipt_footer'],
+      order['receipt_remote_name'] ?? reference,
+      catalog.data['name'] == companyName ? null : catalog.data['name'],
+    ]).where((line) => line != receiptNumber),
+    ...address(company),
+    ...contactText([
+      taxId(context, company),
+      company['phone'],
+      company['email'],
+      company['website'],
+    ]),
+  ];
+
   List<List<String>> items(BuildContext context) => [
     for (final command in order['lines'] as List)
       [
@@ -57,11 +159,22 @@ class _ReceiptPageState extends State<ReceiptPage> {
         command[2]['full_product_name'] as String,
         money(number(command[2]['price_subtotal_incl'])),
         if (command[2]['price_unit'] is num)
-          '${money(number(command[2]['price_unit']))} / ${context.tr('Unidad')}'
+          '${money(number(command[2]['price_unit']))} / ${lineUnit(context, command[2] as PosRecord)}'
         else
           '',
       ],
   ];
+
+  String lineUnit(BuildContext context, PosRecord line) {
+    final unit =
+        line['product_uom_id'] ??
+        catalog.products
+            .where((product) => product['id'] == line['product_id'])
+            .firstOrNull?['uom_id'];
+    return unit is List && unit.isNotEmpty
+        ? unit.last.toString()
+        : context.tr('Unidad');
+  }
 
   List<List<String>> totals(BuildContext context) {
     final paid = number(order['amount_paid']);
@@ -122,18 +235,12 @@ class _ReceiptPageState extends State<ReceiptPage> {
   String printHtml(BuildContext context) {
     const escape = HtmlEscape();
     String e(String value) => escape.convert(value);
-    final logo = company['logo_web'];
-    final logoHtml =
-        logo is String && RegExp(r'^[A-Za-z0-9+/=]+$').hasMatch(logo)
-        ? '<img src="data:image/png;base64,$logo" alt="">'
-        : '';
-    final cashier = relation(order['user_id']) == null
-        ? null
-        : (order['user_id'] as List)[1];
-    final contact = [
-      company['phone'],
-      company['email'],
-    ].whereType<String>().join(' · ');
+    final encodedLogo = logo;
+    final logoHtml = encodedLogo == null
+        ? ''
+        : '<img src="data:image/png;base64,$encodedLogo" alt="">';
+    String paragraphs(List<String> lines) =>
+        lines.map((line) => '<p>${e(line)}</p>').join();
     final itemRows = items(context)
         .map(
           (item) =>
@@ -152,7 +259,7 @@ class _ReceiptPageState extends State<ReceiptPage> {
 <style>
 body{font:12px sans-serif;color:#111;margin:0}.ticket{max-width:72mm;margin:auto;padding:3mm}
 header,footer{text-align:center}header{margin-bottom:6mm}img{max-width:42mm;max-height:16mm}
-h2{font-size:15px;margin:2mm 0}p{margin:1mm 0}table{width:100%;border-collapse:collapse}
+h2{font-size:15px;margin:2mm 0}p{margin:1mm 0;white-space:pre-line;overflow-wrap:anywhere}table{width:100%;border-collapse:collapse}
 td{vertical-align:top;padding:1.4mm 0}td:first-child{padding-right:2mm}
 td:last-child{text-align:right;white-space:nowrap;padding-left:2mm}
 small{display:block;margin-top:1mm}tbody.totals{border-top:1px dashed #888}
@@ -160,11 +267,9 @@ small{display:block;margin-top:1mm}tbody.totals{border-top:1px dashed #888}
 tr{break-inside:avoid}
 </style>
 <main class="ticket"><header>$logoHtml<h2>${e(companyName)}</h2>
-<p>Ticket ${e(receiptNumber)}</p><p>${e(receiptDate(context))}</p>
-${cashier is String ? '<p>${e(context.tr('Atendido por'))} ${e(cashier)}</p>' : ''}
+${paragraphs(receiptHeading(context))}
 </header><table><tbody class="items">$itemRows</tbody><tbody class="totals">$totalRows</tbody></table>
-<footer>${reference == null || reference == receiptNumber ? '' : '<p>${e(reference!)}</p>'}
-<p>${e(contact)}</p></footer></main></html>''';
+<footer>${paragraphs(receiptFooter(context))}</footer></main></html>''';
   }
 
   Future<void> printReceipt(BuildContext context) async {
@@ -189,6 +294,7 @@ ${cashier is String ? '<p>${e(context.tr('Atendido por'))} ${e(cashier)}</p>' : 
           'address': printer['address'],
           'width': printer['dots'] ?? printerWidths[printer['paper'] ?? 58],
           'lines': directLines(context),
+          if (printer['print_logo'] == true) 'logo': logoBytes,
         });
       } else {
         await channel.invokeMethod<void>('print', {'html': printHtml(context)});
@@ -218,14 +324,7 @@ ${cashier is String ? '<p>${e(context.tr('Atendido por'))} ${e(cashier)}</p>' : 
 
   List<PosRecord> directLines(BuildContext context) => [
     {'text': companyName, 'center': true, 'bold': true},
-    {'text': 'Ticket $receiptNumber', 'center': true},
-    {'text': receiptDate(context), 'center': true},
-    if (relation(order['user_id']) != null)
-      {
-        'text':
-            '${context.tr('Atendido por')} ${(order['user_id'] as List).last}',
-        'center': true,
-      },
+    for (final line in receiptHeading(context)) {'text': line, 'center': true},
     {'text': ''},
     for (final item in items(context)) ...[
       {'text': '${item[0]} × ${item[1]}', 'right': item[2]},
@@ -238,8 +337,8 @@ ${cashier is String ? '<p>${e(context.tr('Atendido por'))} ${e(cashier)}</p>' : 
         'right': row[1],
         'bold': row[0] == context.tr('Total a pagar'),
       },
-    if (company['phone'] is String) {'text': company['phone'], 'center': true},
-    if (company['email'] is String) {'text': company['email'], 'center': true},
+    {'text': ''},
+    for (final line in receiptFooter(context)) {'text': line, 'center': true},
   ];
   @override
   Widget build(BuildContext context) => Scaffold(
@@ -268,14 +367,23 @@ ${cashier is String ? '<p>${e(context.tr('Atendido por'))} ${e(cashier)}</p>' : 
             child: Column(
               crossAxisAlignment: CrossAxisAlignment.start,
               children: [
+                if (logoBytes case final bytes?)
+                  Center(
+                    child: Image.memory(
+                      bytes,
+                      height: 56,
+                      fit: BoxFit.contain,
+                      errorBuilder: (_, _, _) => const SizedBox.shrink(),
+                    ),
+                  ),
                 Center(
                   child: Text(
                     companyName,
                     style: Theme.of(context).textTheme.titleLarge,
                   ),
                 ),
-                Center(child: Text('Ticket $receiptNumber')),
-                Center(child: Text(receiptDate(context))),
+                for (final line in receiptHeading(context))
+                  Center(child: Text(line, textAlign: TextAlign.center)),
                 const SizedBox(height: 12),
                 for (final item in items(context))
                   ListTile(
@@ -293,6 +401,9 @@ ${cashier is String ? '<p>${e(context.tr('Atendido por'))} ${e(cashier)}</p>' : 
                     title: Text(total[0]),
                     trailing: Text(total[1]),
                   ),
+                if (receiptFooter(context).isNotEmpty) const Divider(),
+                for (final line in receiptFooter(context))
+                  Center(child: Text(line, textAlign: TextAlign.center)),
               ],
             ),
           ),

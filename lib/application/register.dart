@@ -16,7 +16,7 @@ import 'package:flu_pos/domain/pos.dart';
 class Register extends ChangeNotifier {
   static const _secrets = FlutterSecureStorage();
   late final Database _db;
-  Timer? _timer;
+  int _catalogListener = 0;
   Catalog? catalog;
   PosRecord? profile;
   Odoo? _odoo;
@@ -47,6 +47,8 @@ class Register extends ChangeNotifier {
   final _printingTickets = <String, Completer<PosRecord>>{};
   String language = 'es';
   Map<String, dynamic> _quickProducts = {};
+  String get _scope => profile == null ? '' : registerScope(profile!);
+  String get _quickProductKey => '$_scope:${catalog!.config}';
   List<QuickSaleLine> get quickItems => activeOrder.quickItems;
   List<PosRecord> get quickProducts => [
     for (final product in catalog!.products)
@@ -54,7 +56,7 @@ class Register extends ChangeNotifier {
         product,
   ];
   PosRecord? get quickProduct => quickProducts
-      .where((product) => product['id'] == _quickProducts['${catalog!.config}'])
+      .where((product) => product['id'] == _quickProducts[_quickProductKey])
       .firstOrNull;
   bool get canSetPrice => catalog?.data['can_set_price'] == true;
 
@@ -108,10 +110,7 @@ class Register extends ChangeNotifier {
     }
     await _loadHistory();
     await _loadActiveOrders();
-    _timer = Timer.periodic(const Duration(seconds: 15), (_) {
-      unawaited(sync());
-    });
-    unawaited(sync(refresh: true));
+    _startCatalogListener();
   }
 
   Future<List<PosRecord>> authenticate(Odoo odoo) async {
@@ -238,6 +237,11 @@ class Register extends ChangeNotifier {
         const uuid = Uuid();
         final date = odooDate(DateTime.now());
         order = cashRefundOrder(current, original, id, date, uuid.v4);
+        order['receipt_customer'] = await odoo.receiptCustomer(
+          current,
+          original['partner_id'],
+        );
+        order['receipt_cashier'] = current.data['receipt_cashier'];
         await _db.transaction(
           (transaction) => _enqueue(transaction, current, order),
         );
@@ -281,7 +285,7 @@ class Register extends ChangeNotifier {
     printer = printSettings ?? printer;
     language = locale ?? language;
     if (quickProduct != null) {
-      final key = '${catalog!.config}';
+      final key = _quickProductKey;
       if (quickProduct.isEmpty) {
         _quickProducts.remove(key);
       } else {
@@ -354,7 +358,7 @@ class Register extends ChangeNotifier {
       busy = false;
       notifyListeners();
     }
-    unawaited(sync());
+    _startCatalogListener();
   }
 
   Future<void> _cache(PosRecord next, Catalog fresh) async {
@@ -367,6 +371,43 @@ class Register extends ChangeNotifier {
     catalog = fresh;
   }
 
+  Future<void> signOut() async {
+    if (saving || refundingOrderId != null) {
+      throw const OdooError('Espera a que termine la operación.');
+    }
+    if (_syncInProgress case final running?) await running;
+    if (busy || saving || refundingOrderId != null) {
+      throw const OdooError('Espera a que termine la operación.');
+    }
+    busy = true;
+    try {
+      await _db.delete('register', where: 'id = ?', whereArgs: [1]);
+      try {
+        await _secrets.delete(key: 'odoo_key');
+      } finally {
+        final previous = _odoo;
+        final managed = profile?['managed_key'] == true;
+        _catalogListener++;
+        _odoo = null;
+        profile = null;
+        catalog = null;
+        connected = false;
+        status = null;
+        history = [];
+        activeOrders = [ActiveOrder(1)];
+        activeOrderId = 1;
+        if (managed) {
+          if (previous != null) unawaited(previous.revokeAndClose());
+        } else {
+          previous?.close();
+        }
+      }
+    } finally {
+      busy = false;
+      notifyListeners();
+    }
+  }
+
   Future<void> _loadActiveOrders() async {
     activeOrders = [ActiveOrder(1)];
     activeOrderId = 1;
@@ -374,8 +415,8 @@ class Register extends ChangeNotifier {
     if (config == null) return;
     final row = (await _db.query(
       'active_orders',
-      where: 'config = ?',
-      whereArgs: [config],
+      where: 'scope = ? AND config = ?',
+      whereArgs: [_scope, config],
     )).singleOrNull;
     if (row == null) return;
     final payload = jsonDecode(row['payload'] as String) as PosRecord;
@@ -390,6 +431,7 @@ class Register extends ChangeNotifier {
     int active,
   ) async {
     await db.insert('active_orders', {
+      'scope': _scope,
       'config': config,
       'payload': jsonEncode({
         'orders': orders.map((order) => order.toJson()).toList(),
@@ -441,12 +483,17 @@ class Register extends ChangeNotifier {
   }
 
   Future<void> _loadHistory() async {
+    final config = catalog?.config;
+    if (config == null) {
+      history = [];
+      return;
+    }
     history =
         (await _db.query(
           'outbox',
           columns: ['rowid AS ticket_sequence', '*'],
-          where: 'config = ?',
-          whereArgs: [catalog?.config],
+          where: 'scope = ? AND config = ?',
+          whereArgs: [_scope, config],
           orderBy: 'date DESC, rowid DESC',
         )).map((row) {
           final order = jsonDecode(row['payload'] as String) as PosRecord;
@@ -466,6 +513,7 @@ class Register extends ChangeNotifier {
   ) async {
     final date = order['date_order'] as String;
     final sequence = await db.insert('outbox', {
+      'scope': _scope,
       'config': current.config,
       'uuid': order['uuid'],
       'date': date,
@@ -582,6 +630,12 @@ class Register extends ChangeNotifier {
         tendered: tendered,
       );
       order['receipt_method'] = method['name'];
+      if (partner != null) {
+        order['receipt_customer'] = snapshot.customers
+            .where((row) => row['id'] == partner)
+            .firstOrNull;
+      }
+      order['receipt_cashier'] = snapshot.data['receipt_cashier'];
       final next = [
         for (final draft in activeOrders)
           if (draft.id != activeOrderId) draft,
@@ -646,12 +700,14 @@ class Register extends ChangeNotifier {
     bool refresh = false,
     bool retry = false,
     String? preferredUuid,
+    PosRecord? catalogEvent,
   }) {
     if (_syncInProgress case final running?) return running;
     final job = _runSync(
       refresh: refresh,
       retry: retry,
       preferredUuid: preferredUuid,
+      catalogEvent: catalogEvent,
     );
     return _syncInProgress = job.whenComplete(() => _syncInProgress = null);
   }
@@ -660,6 +716,7 @@ class Register extends ChangeNotifier {
     required bool refresh,
     required bool retry,
     String? preferredUuid,
+    PosRecord? catalogEvent,
   }) async {
     final odoo = _odoo;
     final current = catalog;
@@ -669,25 +726,32 @@ class Register extends ChangeNotifier {
     busy = true;
     notifyListeners();
     try {
-      final state = await odoo.sessionState(
-        current.session,
-        current.config,
-        current.company,
-      );
+      final checkSession =
+          catalogEvent == null ||
+          catalogEvent['session'] == true ||
+          pending > 0;
+      final state = checkSession
+          ? await odoo.sessionState(
+              current.session,
+              current.config,
+              current.company,
+            )
+          : (sessionClosed ? 'closed' : 'opened');
       connected = true;
       await _setSessionClosed(current, state != 'opened');
       if (retry) {
         await _db.update(
           'outbox',
           {'blocked': 0},
-          where: 'remote IS NULL AND blocked = 1 AND config = ?',
-          whereArgs: [current.config],
+          where: 'remote IS NULL AND blocked = 1 AND scope = ? AND config = ?',
+          whereArgs: [_scope, current.config],
         );
       }
       final queue = (await _db.query(
         'outbox',
-        where: 'remote IS NULL AND blocked IN (0, 1) AND config = ?',
-        whereArgs: [current.config],
+        where:
+            'remote IS NULL AND blocked IN (0, 1) AND scope = ? AND config = ?',
+        whereArgs: [_scope, current.config],
         orderBy: 'date, rowid',
       )).toList();
       final preferred = queue.indexWhere((row) => row['uuid'] == preferredUuid);
@@ -765,10 +829,12 @@ class Register extends ChangeNotifier {
           status = 'Hay ventas que requieren revisión';
         }
       }
-      final activeSession = state == 'opened'
+      final activeSession = state == 'opened' || !checkSession
           ? current.session
           : await odoo.currentSession(current.config);
+      Catalog? fresh;
       if (refresh ||
+          catalogEvent?['full'] == true ||
           (activeSession != null &&
               activeSession != current.session &&
               await odoo.sessionState(
@@ -777,15 +843,37 @@ class Register extends ChangeNotifier {
                     current.company,
                   ) ==
                   'opened')) {
-        final fresh = await odoo.catalog(current.config);
+        fresh = await odoo.catalog(current.config);
         if (fresh.company != current.company ||
             fresh.currency != current.currency ||
             fresh.precision != current.precision) {
           throw const OdooError('La compañía o moneda de la caja cambió.');
         }
-        await _cache(profile!, fresh);
-        connected = true;
-        if (!guardMissing) status = 'Catálogo actualizado';
+      } else if (catalogEvent != null) {
+        final changed = ids(catalogEvent['products']);
+        if (changed.isNotEmpty) {
+          fresh = await odoo.refreshProducts(catalog!, changed);
+        }
+        final stock = ids(catalogEvent['stock'] ?? []);
+        if (stock.isNotEmpty) {
+          fresh = await odoo.refreshStock(fresh ?? catalog!, stock);
+        }
+      }
+      if (fresh != null || catalogEvent != null) {
+        final data = (fresh ?? catalog!).data;
+        await _cache(
+          profile!,
+          Catalog({
+            ...data,
+            if (catalog!.session == data['session'] && sessionClosed)
+              'session_closed': true,
+            if (catalogEvent != null) 'catalog_cursor': catalogEvent['cursor'],
+            if (catalogEvent == null &&
+                current.data.containsKey('catalog_cursor'))
+              'catalog_cursor': current.data['catalog_cursor'],
+          }),
+        );
+        if (fresh != null && !guardMissing) status = 'Catálogo actualizado';
       }
     } on SocketException {
       connected = false;
@@ -806,9 +894,75 @@ class Register extends ChangeNotifier {
     }
   }
 
+  void _startCatalogListener() {
+    final listener = ++_catalogListener;
+    final odoo = _odoo;
+    if (odoo != null) unawaited(_listenToCatalog(odoo, listener));
+  }
+
+  Future<void> _listenToCatalog(Odoo odoo, int listener) async {
+    var delay = const Duration(seconds: 2);
+    var checkOnReconnect = true;
+    while (listener == _catalogListener) {
+      try {
+        final current = catalog!;
+        final after = current.data['catalog_order_version'] == 1
+            ? current.data['catalog_cursor'] as int?
+            : null;
+        final event = await odoo.catalogChanges(current.config, after);
+        if (listener != _catalogListener) return;
+        final changed = event['cursor'] != after || event['full'] == true;
+        if (changed || pending > 0 || !connected || checkOnReconnect) {
+          if (_syncInProgress case final running?) await running;
+          while (listener == _catalogListener && (busy || saving)) {
+            await Future<void>.delayed(const Duration(milliseconds: 150));
+          }
+          if (listener != _catalogListener) return;
+          await sync(catalogEvent: changed ? event : null);
+          if (changed && catalog?.data['catalog_cursor'] != event['cursor']) {
+            await Future<void>.delayed(delay);
+            delay = Duration(seconds: (delay.inSeconds * 2).clamp(2, 30));
+            continue;
+          }
+          checkOnReconnect = !connected;
+        }
+        delay = const Duration(seconds: 2);
+      } on OdooError catch (error) {
+        if (listener != _catalogListener) return;
+        checkOnReconnect = true;
+        if (error.status == 401 || error.status == 403) {
+          connected = false;
+          status = error.message;
+          notifyListeners();
+          return;
+        }
+        if (error.status == 404 ||
+            error.message.contains('flupos_catalog_changes')) {
+          // Older installations still support a periodic full refresh.
+          await sync(refresh: true);
+          await Future<void>.delayed(const Duration(minutes: 2));
+          continue;
+        }
+        connected = false;
+        status = error.message;
+        notifyListeners();
+        await Future<void>.delayed(delay);
+        delay = Duration(seconds: (delay.inSeconds * 2).clamp(2, 30));
+      } on Exception {
+        if (listener != _catalogListener) return;
+        checkOnReconnect = true;
+        connected = false;
+        status = 'Sin conexión con Odoo';
+        notifyListeners();
+        await Future<void>.delayed(delay);
+        delay = Duration(seconds: (delay.inSeconds * 2).clamp(2, 30));
+      }
+    }
+  }
+
   @override
   void dispose() {
-    _timer?.cancel();
+    _catalogListener++;
     _odoo?.close();
     super.dispose();
   }

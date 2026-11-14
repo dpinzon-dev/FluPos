@@ -1,6 +1,7 @@
 import 'package:flu_pos/presentation/checkout/numeric_keypad.dart';
 import 'package:flutter/material.dart';
 import 'package:flu_pos/domain/pos.dart';
+import 'package:flu_pos/domain/catalog_navigation.dart';
 import 'package:flu_pos/application/register.dart';
 import 'package:flu_pos/presentation/connection/connection_page.dart';
 import 'package:flu_pos/presentation/catalog/scanner_page.dart';
@@ -159,16 +160,23 @@ class _SalePageState extends State<SalePage> {
           ? snapshot
                 .quote({id: current}, now)
                 .total
-                .toStringAsFixed(snapshot.decimals)
+                .toStringAsFixed(snapshot.inputDecimals)
           : current.toStringAsFixed(6).replaceFirst(RegExp(r'\.?0+$'), '');
       final value = await showModalBottomSheet<double>(
         context: context,
         isScrollControlled: true,
         showDragHandle: true,
         builder: (_) => WeightSheet(
-          title: context.tr(byPrice ? 'Peso por precio total' : 'Editar peso'),
+          productName: product['display_name'] as String,
+          title: context.tr(
+            byPrice
+                ? 'Peso por precio total'
+                : adding
+                ? 'Agregar peso'
+                : 'Editar peso',
+          ),
           unit: byPrice ? snapshot.currency : unit,
-          decimals: byPrice ? snapshot.decimals : 6,
+          decimals: byPrice ? snapshot.inputDecimals : 6,
           bottomKeys: byPrice
               ? snapshot.currencyFormat.keypad(snapshot.decimals)
               : const [',', '0', '00'],
@@ -417,6 +425,8 @@ class _SalePageState extends State<SalePage> {
                     builder: (_) => SettingsPage(register: register),
                   ),
                 );
+              } else if (action == 'logout') {
+                signOut();
               } else {
                 Navigator.of(context).push(
                   MaterialPageRoute<void>(
@@ -438,6 +448,11 @@ class _SalePageState extends State<SalePage> {
               PopupMenuItem(
                 value: 'key',
                 child: Text(context.tr('Cambiar caja o iniciar sesión')),
+              ),
+              PopupMenuItem(
+                value: 'logout',
+                enabled: !register.saving,
+                child: Text(context.tr('Cerrar sesión')),
               ),
             ],
           ),
@@ -496,14 +511,53 @@ class _SalePageState extends State<SalePage> {
     );
   }
 
+  Future<void> signOut() async {
+    final confirm = await showDialog<bool>(
+      context: context,
+      builder: (context) => AlertDialog(
+        title: Text(context.tr('Cerrar sesión')),
+        content: Text(
+          context.tr(
+            'Los pedidos y carritos locales estarán disponibles cuando vuelvas a conectar esta cuenta y caja.',
+          ),
+        ),
+        actions: [
+          TextButton(
+            onPressed: () => Navigator.pop(context),
+            child: Text(context.tr('Cancelar')),
+          ),
+          FilledButton(
+            onPressed: () => Navigator.pop(context, true),
+            child: Text(context.tr('Cerrar sesión')),
+          ),
+        ],
+      ),
+    );
+    if (!mounted || confirm != true) return;
+    try {
+      await register.signOut();
+    } catch (error) {
+      if (mounted) message(error);
+    }
+  }
+
   Widget products() {
     final query = search.trim().toLowerCase();
+    final navigation = CatalogNavigation(
+      catalog.categories,
+      ids(catalog.data['available_categories'] ?? []),
+    );
+    final path = navigation.path(category);
+    final selected = path.lastOrNull;
+    final subcategories = [
+      if (path.isNotEmpty) ...navigation.children(path.first),
+      for (final parent in path.skip(1)) ...navigation.children(parent),
+    ];
     final available =
         catalog.products
             .where(
               (p) =>
-                  (category == null ||
-                      ids(p['pos_categ_ids']).contains(category)) &&
+                  navigation.includes(p, selected) &&
                   [
                     p['display_name'],
                     p['default_code'],
@@ -511,11 +565,7 @@ class _SalePageState extends State<SalePage> {
                   ].any((v) => v is String && v.toLowerCase().contains(query)),
             )
             .toList()
-          ..sort(
-            (a, b) => (a['display_name'] as String).toLowerCase().compareTo(
-              (b['display_name'] as String).toLowerCase(),
-            ),
-          );
+          ..sort(comparePosProducts);
     return Padding(
       padding: const EdgeInsets.fromLTRB(16, 12, 16, 0),
       child: Column(
@@ -535,16 +585,38 @@ class _SalePageState extends State<SalePage> {
             child: Row(
               children: [
                 scannerButton(),
-                categoryChip(context.tr('Todos'), null),
-                for (final row in catalog.categories)
+                categoryChip(
+                  context.tr('Todos'),
+                  null,
+                  active: selected == null,
+                ),
+                for (final row in navigation.children(null))
                   categoryChip(
                     row['name'] as String,
                     row['id'] as int,
-                    row['color'] as int?,
+                    color: row['color'] as int?,
+                    active: path.firstOrNull == row['id'],
                   ),
               ],
             ),
           ),
+          if (subcategories.isNotEmpty)
+            SingleChildScrollView(
+              key: ValueKey(path.first),
+              scrollDirection: Axis.horizontal,
+              child: Row(
+                children: [
+                  for (final row in subcategories)
+                    categoryChip(
+                      row['name'] as String,
+                      row['id'] as int,
+                      color: row['color'] as int?,
+                      active: path.skip(1).contains(row['id']),
+                      parent: relation(row['parent_id']),
+                    ),
+                ],
+              ),
+            ),
           const SizedBox(height: 8),
           Expanded(
             child: available.isEmpty
@@ -642,7 +714,13 @@ class _SalePageState extends State<SalePage> {
     );
   }
 
-  Widget categoryChip(String name, int? id, [int? color]) => Padding(
+  Widget categoryChip(
+    String name,
+    int? id, {
+    int? color,
+    required bool active,
+    int? parent,
+  }) => Padding(
     padding: const EdgeInsets.only(right: 8),
     child: ChoiceChip(
       label: Text(name),
@@ -652,8 +730,9 @@ class _SalePageState extends State<SalePage> {
         Theme.of(context).brightness,
         selected: true,
       ),
-      selected: category == id,
-      onSelected: (selected) => setState(() => category = selected ? id : null),
+      selected: active,
+      onSelected: (selected) =>
+          setState(() => category = selected ? id : parent),
     ),
   );
 
@@ -758,7 +837,7 @@ class _SalePageState extends State<SalePage> {
                     for (final product in catalog.products.where(
                       (p) => items.containsKey(p['id']),
                     ))
-                      Card(
+                      cartCard(
                         child: Column(
                           crossAxisAlignment: CrossAxisAlignment.stretch,
                           children: [
@@ -902,7 +981,7 @@ class _SalePageState extends State<SalePage> {
           'id': item.productId,
           'display_name': context.tr('Producto retirado del catálogo'),
         };
-    return Card(
+    return cartCard(
       child: ListTile(
         leading: IconButton(
           tooltip: context.tr('Eliminar producto'),
@@ -916,6 +995,18 @@ class _SalePageState extends State<SalePage> {
       ),
     );
   }
+
+  Widget cartCard({required Widget child}) => Card.outlined(
+    margin: const EdgeInsets.only(bottom: 8),
+    shape: RoundedRectangleBorder(
+      borderRadius: BorderRadius.circular(12),
+      side: BorderSide(
+        color: Theme.of(context).colorScheme.outline,
+        width: 1.2,
+      ),
+    ),
+    child: child,
+  );
 
   Widget orders() {
     final query = ticketSearch.trim().toLowerCase();

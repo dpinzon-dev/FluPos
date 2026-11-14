@@ -17,6 +17,8 @@ flutter run
 
 El APK de depuración quedó en `build/app/outputs/apk/debug/app-debug.apk`. Incluye ARM de 32 y 64 bits y x86-64.
 
+Para distribuir FluPos en Android, compila en modo release con `flutter build apk --release`. La firma se configura localmente en `android/key.properties` con `storeFile`, `storePassword`, `keyAlias` y `keyPassword`. Guarda una copia segura del archivo de clave y su contraseña. Las actualizaciones del APK deben usar la misma clave.
+
 ## Conectar una caja
 
 1. Introduce la dirección de Odoo y espera la consulta automática. Selecciona una de las bases que publique Odoo. En el entorno de pruebas se usaron `http://192.168.101.230:8069` y `LaBase`.
@@ -34,7 +36,11 @@ Las tres pantallas quedan en la navegación inferior, al alcance del pulgar. Las
 
 ## Persistencia y sincronización
 
-SQLite guarda el catálogo completo en una operación y cada venta confirmada en la cola de salida antes de limpiar el carrito. Tras reiniciar, los pedidos siguen disponibles. La app consulta la caja y revisa la cola al iniciar y cada 15 segundos mientras está abierta. FluPos conserva un UUID por pedido, línea y pago y guarda la hora de confirmación del cobro en UTC. Al sincronizar verifica también la sesión y la fecha de la venta en Odoo.
+SQLite guarda el catálogo completo en una operación y cada venta confirmada en la cola de salida antes de limpiar el carrito. Tras reiniciar, los pedidos siguen disponibles. FluPos conserva un UUID por pedido, línea y pago y guarda la hora de confirmación del cobro en UTC. Al sincronizar verifica también la sesión y la fecha de la venta en Odoo.
+
+Con **FluPos Session Guard 19.0.1.1.0** o posterior, la app espera avisos de Odoo por una petición JSON-2 de hasta 22 segundos. Odoo despierta la petición al confirmar cambios de productos, inventario o sesión. La app guarda el último aviso procesado en SQLite y recupera los pendientes al reconectarse. Odoo conserva los avisos al menos siete días. Si el historial necesario ya se eliminó o cambió una configuración compartida como las tarifas, la app descarga el catálogo completo. Si hay un proxy HTTP, debe permitir respuestas de más de 22 segundos.
+
+La versión 19.0.1.1.1 del módulo también avisa cuando cambian los favoritos o la secuencia del PdV. En versiones anteriores, usa **Actualizar catálogo** para recoger esos cambios.
 
 Instala el módulo [FluPos Session Guard](../flu_pos_session_guard/__manifest__.py) en cada base de Odoo 19 que vaya a recibir ventas de FluPos. Copia la carpeta `flu_pos_session_guard` a un directorio de `addons_path`, actualiza la lista de aplicaciones en Odoo e instala **FluPos Session Guard**. El módulo verifica la sesión dentro de la misma transacción que registra la venta. Mientras falte el módulo, FluPos conserva las ventas localmente y muestra un aviso de instalación.
 

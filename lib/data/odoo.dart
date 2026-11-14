@@ -343,9 +343,6 @@ class Odoo {
       'fiscal_position_id',
       'lines',
       'payment_ids',
-      'amount_total',
-      'amount_paid',
-      'amount_tax',
     ], context);
     if (relation(original['config_id']) != config ||
         !['paid', 'done'].contains(original['state']) ||
@@ -368,37 +365,41 @@ class Odoo {
         'Gestiona los pagos digitales o mixtos desde Odoo.',
       );
     }
-    final lines = rows(
-      await call('pos.order.line', 'read', {
-        'ids': original['lines'],
-        'context': context,
-        'fields': [
-          'product_id',
-          'full_product_name',
-          'qty',
-          'price_unit',
-          'price_subtotal',
-          'price_subtotal_incl',
-          'discount',
-          'tax_ids',
-          'refunded_qty',
-          'pack_lot_ids',
-          'combo_line_ids',
-          'custom_attribute_value_ids',
-        ],
-      }),
-    );
-    if (lines.isEmpty ||
-        lines.any(
-          (line) =>
-              number(line['qty']) <= 0 ||
-              number(line['refunded_qty']) != 0 ||
-              ids(line['pack_lot_ids']).isNotEmpty ||
-              ids(line['combo_line_ids']).isNotEmpty ||
-              ids(line['custom_attribute_value_ids']).isNotEmpty,
-        )) {
+    final lines =
+        rows(
+              await call('pos.order.line', 'read', {
+                'ids': original['lines'],
+                'context': context,
+                'fields': [
+                  'product_id',
+                  'product_uom_id',
+                  'full_product_name',
+                  'qty',
+                  'price_unit',
+                  'price_subtotal',
+                  'price_subtotal_incl',
+                  'discount',
+                  'tax_ids',
+                  'refunded_qty',
+                  'pack_lot_ids',
+                  'combo_line_ids',
+                  'combo_parent_id',
+                  'custom_attribute_value_ids',
+                ],
+              }),
+            )
+            .where(
+              (line) =>
+                  refundableQuantity(line) > 0 &&
+                  ids(line['pack_lot_ids']).isEmpty &&
+                  ids(line['combo_line_ids']).isEmpty &&
+                  relation(line['combo_parent_id']) == null &&
+                  ids(line['custom_attribute_value_ids']).isEmpty,
+            )
+            .toList();
+    if (lines.isEmpty) {
       throw const OdooError(
-        'Gestiona en Odoo los pedidos con devoluciones previas o líneas especiales.',
+        'No hay productos disponibles para devolver desde FluPos.',
       );
     }
     return {
@@ -887,7 +888,7 @@ class Odoo {
       if (state != 'opened') throw const SessionClosed();
       if (reviewOnly) return null;
       if (order['flu_refund_of'] case final int original) {
-        await prepareCashRefund(
+        final source = await prepareCashRefund(
           company: order['company_id'] as int,
           config: config,
           cashMethods: [
@@ -896,6 +897,21 @@ class Odoo {
           ],
           id: original,
         );
+        final quantities = <int, double>{};
+        for (final command in order['lines'] as List) {
+          final line = command[2] as PosRecord;
+          final id = line['refunded_orderline_id'] as int;
+          quantities.update(
+            id,
+            (qty) => qty - number(line['qty']),
+            ifAbsent: () => -number(line['qty']),
+          );
+        }
+        if (!validRefundQuantities(source, quantities)) {
+          throw const OdooError(
+            'Las cantidades disponibles para devolver cambiaron. Revisa el pedido.',
+          );
+        }
       }
       final wireOrder =
           {...order, 'amount_return': -number(order['amount_return'])}
@@ -938,7 +954,13 @@ class Odoo {
     final details = await Future.wait([
       call('pos.order.line', 'read', {
         'ids': saved['lines'],
-        'fields': ['uuid', 'product_id', 'qty', 'price_unit'],
+        'fields': [
+          'uuid',
+          'product_id',
+          'qty',
+          'price_unit',
+          'refunded_orderline_id',
+        ],
         'context': context,
       }),
       call('pos.payment', 'read', {
@@ -966,6 +988,8 @@ class Odoo {
             (remote) =>
                 remote['uuid'] == line['uuid'] &&
                 relation(remote['product_id']) == line['product_id'] &&
+                relation(remote['refunded_orderline_id']) ==
+                    line['refunded_orderline_id'] &&
                 (number(remote['qty']) - number(line['qty'])).abs() < .000001 &&
                 (number(remote['price_unit']) - number(line['price_unit']))
                         .abs() <

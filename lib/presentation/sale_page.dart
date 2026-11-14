@@ -991,6 +991,26 @@ class _SalePageState extends State<SalePage> {
               : () => removeLine(product, quickItem: item),
         ),
         title: Text(product['display_name'] as String),
+        trailing: Row(
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            IconButton(
+              tooltip: context.tr('Quitar una unidad'),
+              icon: const Icon(Icons.remove_circle_outline),
+              onPressed: register.saving || item.quantity <= 1
+                  ? null
+                  : () => register.quickQuantity(item, -1),
+            ),
+            Text('${item.quantity}'),
+            IconButton(
+              tooltip: context.tr('Añadir una unidad'),
+              icon: const Icon(Icons.add_circle_outline),
+              onPressed: register.saving
+                  ? null
+                  : () => register.quickQuantity(item, 1),
+            ),
+          ],
+        ),
         subtitle: line == null ? null : linePrices(line, product),
       ),
     );

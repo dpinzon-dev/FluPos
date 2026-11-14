@@ -8,13 +8,13 @@ String registerScope(PosRecord profile) =>
 Future<Database> openRegisterDatabase() async {
   return openDatabase(
     '${await getDatabasesPath()}/flupos.db',
-    version: 8,
+    version: 9,
     onCreate: (db, _) async {
       await db.execute(
         'CREATE TABLE active_orders (scope TEXT NOT NULL, config INTEGER NOT NULL, payload TEXT NOT NULL, PRIMARY KEY (scope, config))',
       );
       await db.execute(
-        'CREATE TABLE settings (id INTEGER PRIMARY KEY, theme TEXT, symbol INTEGER, backspace INTEGER, left_handed INTEGER, weight_price INTEGER, language TEXT, quick_products TEXT, weight_grams INTEGER, printer TEXT)',
+        'CREATE TABLE settings (id INTEGER PRIMARY KEY, theme TEXT, symbol INTEGER, backspace INTEGER, left_handed INTEGER, weight_price INTEGER, language TEXT, quick_products TEXT, weight_grams INTEGER, printer TEXT, scanner_scale REAL)',
       );
       await db.execute(
         'CREATE TABLE register (id INTEGER PRIMARY KEY, profile TEXT NOT NULL, catalog TEXT NOT NULL)',
@@ -96,6 +96,9 @@ Future<Database> openRegisterDatabase() async {
             }),
           });
         }
+      }
+      if (oldVersion < 9) {
+        await db.execute('ALTER TABLE settings ADD COLUMN scanner_scale REAL');
       }
     },
   );

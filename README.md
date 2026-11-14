@@ -46,7 +46,7 @@ Instala el módulo [FluPos Session Guard](../flu_pos_session_guard/__manifest__.
 
 Cada venta conserva los precios e impuestos usados en el cobro. Si la caja cierra y Odoo confirma que el pedido nunca llegó, FluPos lo conserva como **Sin sincronizar · Solo local** y lo excluye de futuros reintentos. Antes de cerrar una caja, verifica que el teléfono indique cero pedidos pendientes. Durante una desconexión, FluPos usa el último estado de caja conocido.
 
-El alcance probado es una caja activa a la vez, venta por unidades, una tarifa predeterminada en la moneda de la caja e impuestos porcentuales simples. Los productos con lotes, series, combos o impuestos compuestos quedan deshabilitados. Los clientes con otra tarifa o posición fiscal quedan deshabilitados. El flujo cubre cobros en efectivo con vuelto, pagos manuales y devolución completa de ventas simples en efectivo. Para devoluciones parciales o de pedidos con factura, abre el pedido en Odoo.
+El alcance probado es una caja activa a la vez, venta por unidades, una tarifa predeterminada en la moneda de la caja e impuestos porcentuales simples. Los productos con lotes, series, combos o impuestos compuestos quedan deshabilitados. Los clientes con otra tarifa o posición fiscal quedan deshabilitados. En **Pedidos de Odoo → Reembolsar en efectivo** puedes seleccionar las cantidades por producto de una venta en efectivo. Las devoluciones de pedidos facturados, con pagos digitales o mixtos se gestionan en Odoo.
 
 La referencia para el flujo móvil fue la pantalla de productos de la rama oficial. [Pantalla de productos](https://github.com/odoo/odoo/blob/saas-19.1/addons/point_of_sale/static/src/app/screens/product_screen/product_screen.xml)
 
@@ -58,7 +58,7 @@ La integración usa el pedido nativo y JSON-2. [Rama saas-19.1](https://github.c
 ## Escanear, imprimir y configurar
 
 - Abre **Escanear código** en Productos y concede acceso a la cámara. El escáner usa el código de barras del catálogo guardado. Aparta el código y vuelve a presentarlo para contar otra unidad.
-- El escáner también está en el Carrito. Arrastra el marco y usa el deslizador para elegir la zona de lectura.
+- El escáner también está en el Carrito. Arrastra el marco y usa el deslizador para elegir el tamaño de la zona de lectura. El tamaño queda guardado en el dispositivo.
 - Después del cobro, **Imprimir recibo** abre el cuadro de impresión de Android. Puedes usar una impresora disponible para Android o guardar un PDF.
 - Para imprimir sin diálogo, vincula una impresora térmica ESC/POS con Bluetooth clásico en Android y actívala en **Configuración → Impresión directa**. El rollo predeterminado es de 58 mm. Ajusta el ancho en puntos si tu modelo tiene un ancho imprimible diferente.
 - Al imprimir, FluPos espera hasta un segundo para usar la referencia de Odoo. Si sigue pendiente, el recibo lleva el código local. En **Pedidos** puedes buscar por ambos códigos y abrir el pedido de Odoo para reembolsarlo cuando esté confirmado.

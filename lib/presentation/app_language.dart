@@ -156,8 +156,16 @@ const _translations = {
     'No se pudo abrir Odoo en el navegador.':
         'Could not open Odoo in the browser.',
     'Reembolsar en efectivo': 'Refund in cash',
-    '¿Confirmas la devolución completa de {amount} para {order}?':
-        'Refund the full {amount} for {order}?',
+    'Indica la cantidad de cada producto que quieres devolver.':
+        'Enter the quantity you want to return for each product.',
+    'Disponible para devolver': 'Available to return',
+    'Total a devolver': 'Total to refund',
+    'Ingresa una cantidad dentro del límite.':
+        'Enter a quantity within the limit.',
+    'No hay productos disponibles para devolver desde FluPos.':
+        'There are no products available to return from FluPos.',
+    'Las cantidades disponibles para devolver cambiaron. Revisa el pedido.':
+        'The quantities available to return have changed. Check the order.',
     'Registrar devolución': 'Record refund',
     'Pedidos recientes de Odoo': 'Recent Odoo orders',
     'No hay pedidos pagados en esta caja.':
@@ -206,6 +214,9 @@ const _translations = {
         'Could not send the receipt to the Bluetooth printer.',
     'Aproximar peso cada': 'Round weight to increments of',
     'Borrar todo el precio': 'Clear the price',
+    'Borrar la cantidad': 'Clear the quantity',
+    'No se pudo guardar el tamaño del escáner.':
+        'Could not save the scanner window size.',
     'Buscar por número de ticket': 'Search by receipt number',
     'Buscar ticket en Odoo': 'Find receipt in Odoo',
     'No hay tickets locales que coincidan.': 'No matching local receipts.',

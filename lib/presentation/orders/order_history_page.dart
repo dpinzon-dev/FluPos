@@ -4,6 +4,7 @@ import 'package:flu_pos/domain/pos.dart';
 import 'package:flu_pos/application/register.dart';
 import 'package:flu_pos/presentation/checkout/receipt_page.dart';
 import 'package:flu_pos/presentation/app_language.dart';
+import 'package:flu_pos/presentation/orders/refund_dialog.dart';
 
 Future<void> openOdoo(
   BuildContext context,
@@ -41,12 +42,16 @@ class OrderHistoryPage extends StatefulWidget {
 }
 
 class _OrderHistoryPageState extends State<OrderHistoryPage> {
-  late final orders = Future.sync(() async {
+  late var orders = loadOrders();
+  int? loadingOptions;
+
+  Future<List<PosRecord>> loadOrders() async {
     if (widget.localOrder case final order?) {
       return [await widget.register.findRemoteOrder(order)];
     }
     return widget.register.recentOrders(ticket: widget.ticket);
-  });
+  }
+
   late final refundAccess = widget.register.canRefund().then(
     (allowed) => allowed,
     onError: (Object _) => false,
@@ -78,36 +83,24 @@ class _OrderHistoryPageState extends State<OrderHistoryPage> {
 
   Future<void> refund(PosRecord record) async {
     final id = record['id'] as int;
-    final yes = await showDialog<bool>(
-      context: context,
-      builder: (context) => AlertDialog(
-        title: Text(context.tr('Reembolsar en efectivo')),
-        content: Text(
-          context
-              .tr('¿Confirmas la devolución completa de {amount} para {order}?')
-              .replaceFirst(
-                '{amount}',
-                widget.register.money(number(record['amount_paid'])),
-              )
-              .replaceFirst('{order}', record['name'] as String),
-        ),
-        actions: [
-          TextButton(
-            onPressed: () => Navigator.pop(context, false),
-            child: Text(context.tr('Cancelar')),
-          ),
-          FilledButton(
-            onPressed: () => Navigator.pop(context, true),
-            child: Text(context.tr('Registrar devolución')),
-          ),
-        ],
-      ),
-    );
-    if (yes != true || !mounted) return;
-    if (refunding != null) return;
+    if (refunding != null || loadingOptions != null) return;
+    setState(() => loadingOptions = id);
     try {
-      final order = await widget.register.refundCash(id);
+      final original = await widget.register.refundOptions(id);
+      if (!mounted || ModalRoute.of(context)?.isCurrent != true) return;
+      final quantities = await showDialog<Map<int, double>>(
+        context: context,
+        builder: (_) => RefundDialog(
+          catalog: widget.register.catalog!,
+          original: original,
+          money: widget.register.money,
+        ),
+      );
+      if (!mounted || quantities == null) return;
+      setState(() => loadingOptions = null);
+      final order = await widget.register.refundCash(id, quantities);
       if (!mounted) return;
+      setState(() => orders = loadOrders());
       Navigator.of(context).push(
         MaterialPageRoute<void>(
           builder: (_) => ReceiptPage(
@@ -120,9 +113,19 @@ class _OrderHistoryPageState extends State<OrderHistoryPage> {
       );
     } catch (error) {
       if (mounted) {
-        ScaffoldMessenger.of(
-          context,
-        ).showSnackBar(SnackBar(content: Text(context.tr(error.toString()))));
+        ScaffoldMessenger.of(context).showSnackBar(
+          SnackBar(
+            content: Text(
+              context.tr(
+                error is FormatException ? error.message : error.toString(),
+              ),
+            ),
+          ),
+        );
+      }
+    } finally {
+      if (mounted && loadingOptions == id) {
+        setState(() => loadingOptions = null);
       }
     }
   }
@@ -192,7 +195,9 @@ class _OrderHistoryPageState extends State<OrderHistoryPage> {
                       builder: (context, access) => ListTile(
                         leading: const Icon(Icons.payments_outlined),
                         title: Text(context.tr('Reembolsar en efectivo')),
-                        subtitle: refunding == record['id']
+                        subtitle:
+                            refunding == record['id'] ||
+                                loadingOptions == record['id']
                             ? const LinearProgressIndicator()
                             : access.connectionState != ConnectionState.done
                             ? Text(context.tr('Comprobando permisos…'))
@@ -205,8 +210,9 @@ class _OrderHistoryPageState extends State<OrderHistoryPage> {
                             : null,
                         onTap:
                             refunding == null &&
+                                loadingOptions == null &&
                                 !widget.register.sessionClosed &&
-                                !widget.register.hasRefund(
+                                !widget.register.hasPendingRefund(
                                   record['id'] as int,
                                 ) &&
                                 access.data == true

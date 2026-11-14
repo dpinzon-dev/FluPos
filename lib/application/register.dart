@@ -42,6 +42,7 @@ class Register extends ChangeNotifier {
   bool leftHanded = false;
   bool weightByPrice = false;
   int weightGrams = 5;
+  double scannerScale = .72;
   PosRecord printer = {};
   Future<void>? _syncInProgress;
   final _printingTickets = <String, Completer<PosRecord>>{};
@@ -88,6 +89,9 @@ class Register extends ChangeNotifier {
     leftHanded = settings?['left_handed'] == 1;
     weightByPrice = settings?['weight_price'] == 1;
     weightGrams = settings?['weight_grams'] as int? ?? 5;
+    scannerScale = (settings?['scanner_scale'] as num? ?? .72)
+        .clamp(.35, .9)
+        .toDouble();
     printer = jsonDecode(settings?['printer'] as String? ?? '{}') as PosRecord;
     language = settings?['language'] as String? ?? 'es';
     _quickProducts =
@@ -192,14 +196,20 @@ class Register extends ChangeNotifier {
     return odoo.receipt(catalog!, order);
   }
 
-  bool hasRefund(int id) =>
-      history.any((row) => (row['order'] as PosRecord)['flu_refund_of'] == id);
+  Iterable<PosRecord> _refunds(int id) => history.where(
+    (row) => (row['order'] as PosRecord)['flu_refund_of'] == id,
+  );
+
+  bool hasPendingRefund(int id) =>
+      _refunds(id).any((row) => row['remote'] == null && row['blocked'] != 2);
 
   String? refundStatus(int id) {
     if (refundingOrderId == id) return 'Procesando reembolso…';
-    final row = history
-        .where((row) => (row['order'] as PosRecord)['flu_refund_of'] == id)
-        .firstOrNull;
+    final row =
+        _refunds(id)
+            .where((row) => row['remote'] == null && row['blocked'] != 2)
+            .firstOrNull ??
+        _refunds(id).firstOrNull;
     if (row == null) return null;
     if (row['remote'] != null) return 'Reembolso confirmado';
     return switch (row['blocked']) {
@@ -209,8 +219,25 @@ class Register extends ChangeNotifier {
     };
   }
 
-  Future<PosRecord> refundCash(int id) async {
-    if (busy || saving || refundingOrderId != null || hasRefund(id)) {
+  Future<PosRecord> refundOptions(int id) async {
+    final odoo = _odoo;
+    if (odoo == null) {
+      throw const OdooError('Inicia sesión para devolver un pedido.');
+    }
+    if (sessionClosed) throw const SessionClosed();
+    final current = catalog!;
+    return odoo.prepareCashRefund(
+      company: current.company,
+      config: current.config,
+      cashMethods: current.methods
+          .where((m) => m['type'] == 'cash')
+          .map((m) => m['id'] as int),
+      id: id,
+    );
+  }
+
+  Future<PosRecord> refundCash(int id, Map<int, double> quantities) async {
+    if (busy || saving || refundingOrderId != null || hasPendingRefund(id)) {
       throw const OdooError('Ya hay una devolución o una operación en curso.');
     }
     final odoo = _odoo;
@@ -226,17 +253,17 @@ class Register extends ChangeNotifier {
       notifyListeners();
       late final PosRecord order;
       try {
-        final original = await odoo.prepareCashRefund(
-          company: current.company,
-          config: current.config,
-          cashMethods: current.methods
-              .where((m) => m['type'] == 'cash')
-              .map((m) => m['id'] as int),
-          id: id,
-        );
+        final original = await refundOptions(id);
         const uuid = Uuid();
         final date = odooDate(DateTime.now());
-        order = cashRefundOrder(current, original, id, date, uuid.v4);
+        order = cashRefundOrder(
+          current,
+          original,
+          id,
+          date,
+          uuid.v4,
+          quantities,
+        );
         order['receipt_customer'] = await odoo.receiptCustomer(
           current,
           original['partner_id'],
@@ -251,7 +278,7 @@ class Register extends ChangeNotifier {
         saving = false;
         notifyListeners();
       }
-      await sync();
+      await sync(preferredUuid: order['uuid'] as String);
       final saved = history.firstWhere((row) => row['uuid'] == order['uuid']);
       if (saved['remote'] == null) {
         throw const OdooError(
@@ -272,6 +299,7 @@ class Register extends ChangeNotifier {
     bool? left,
     bool? weightPrice,
     int? weightPrecision,
+    double? scanScale,
     PosRecord? printSettings,
     String? locale,
     PosRecord? quickProduct,
@@ -282,6 +310,7 @@ class Register extends ChangeNotifier {
     leftHanded = left ?? leftHanded;
     weightByPrice = weightPrice ?? weightByPrice;
     weightGrams = weightPrecision ?? weightGrams;
+    scannerScale = scanScale ?? scannerScale;
     printer = printSettings ?? printer;
     language = locale ?? language;
     if (quickProduct != null) {
@@ -301,6 +330,7 @@ class Register extends ChangeNotifier {
       'left_handed': leftHanded ? 1 : 0,
       'weight_price': weightByPrice ? 1 : 0,
       'weight_grams': weightGrams,
+      'scanner_scale': scannerScale,
       'printer': jsonEncode(printer),
       'language': language,
       'quick_products': jsonEncode(_quickProducts),
@@ -569,6 +599,18 @@ class Register extends ChangeNotifier {
   void removeQuickItem(QuickSaleLine item) {
     if (saving) return;
     quickItems.remove(item);
+    _ordersChanged();
+  }
+
+  void quickQuantity(QuickSaleLine item, int delta) {
+    if (saving || item.quantity + delta < 1) return;
+    final index = quickItems.indexOf(item);
+    if (index == -1) return;
+    quickItems[index] = QuickSaleLine(
+      item.productId,
+      item.price,
+      item.quantity + delta,
+    );
     _ordersChanged();
   }
 

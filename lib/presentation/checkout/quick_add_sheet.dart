@@ -115,7 +115,7 @@ class _QuickAddSheetState extends State<QuickAddSheet> {
             const SizedBox(height: 8),
             Row(
               children: [
-                if (widget.leftHanded) clearPriceButton(),
+                if (widget.leftHanded) clearButton(),
                 Expanded(
                   child: ListTile(
                     dense: true,
@@ -138,7 +138,7 @@ class _QuickAddSheetState extends State<QuickAddSheet> {
                     '×${quantityDigits.isEmpty ? '0' : quantityDigits}',
                   ),
                 ),
-                if (!widget.leftHanded) clearPriceButton(),
+                if (!widget.leftHanded) clearButton(),
               ],
             ),
             Row(
@@ -152,11 +152,17 @@ class _QuickAddSheetState extends State<QuickAddSheet> {
     );
   }
 
-  Widget clearPriceButton() => IconButton.filledTonal(
-    tooltip: context.tr('Borrar todo el precio'),
+  Widget clearButton() => IconButton.filledTonal(
+    tooltip: context.tr(
+      editingQuantity ? 'Borrar la cantidad' : 'Borrar todo el precio',
+    ),
     onPressed: () => setState(() {
-      priceDigits = '';
-      editingQuantity = false;
+      if (editingQuantity) {
+        quantityDigits = '';
+        replaceQuantity = false;
+      } else {
+        priceDigits = '';
+      }
     }),
     icon: const Text('C', style: TextStyle(fontWeight: FontWeight.bold)),
   );

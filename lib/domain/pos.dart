@@ -329,13 +329,89 @@ PosRecord paidOrder({
   };
 }
 
+double refundableQuantity(PosRecord line) {
+  final remaining = number(line['qty']) - number(line['refunded_qty']);
+  return remaining > 0 ? double.parse(remaining.toStringAsFixed(6)) : 0;
+}
+
+bool validRefundQuantities(PosRecord original, Map<int, double> quantities) {
+  final available = {
+    for (final line in rows(original['refund_lines']))
+      line['id'] as int: refundableQuantity(line),
+  };
+  return quantities.isNotEmpty &&
+      quantities.entries.every(
+        (entry) =>
+            entry.value.isFinite &&
+            entry.value > 0 &&
+            entry.value <= (available[entry.key] ?? 0),
+      );
+}
+
+Quote cashRefundQuote(
+  Catalog current,
+  PosRecord original,
+  Map<int, double> quantities,
+) {
+  if (!validRefundQuantities(original, quantities)) {
+    throw const FormatException(
+      'Las cantidades disponibles para devolver cambiaron. Revisa el pedido.',
+    );
+  }
+  final lines = <PosRecord>[];
+  var net = 0.0;
+  var tax = 0.0;
+  for (final line in rows(original['refund_lines'])) {
+    final quantity = quantities[line['id']];
+    if (quantity == null) continue;
+    final sold = number(line['qty']);
+    final returned = number(line['refunded_qty']);
+    double refundAmount(String field) {
+      final originalAmount = number(line[field]);
+      return roundTo(originalAmount * returned / sold, current.precision) -
+          roundTo(
+            originalAmount * (returned + quantity) / sold,
+            current.precision,
+          );
+    }
+
+    final subtotal = refundAmount('price_subtotal');
+    final gross = refundAmount('price_subtotal_incl');
+    net += subtotal;
+    tax += gross - subtotal;
+    lines.add({
+      'refunded_orderline_id': line['id'],
+      'product_id': relation(line['product_id']),
+      'product_uom_id': line['product_uom_id'],
+      'full_product_name': line['full_product_name'],
+      'qty': -quantity,
+      'price_unit': line['price_unit'],
+      'price_type': 'automatic',
+      'discount': line['discount'],
+      'tax_ids': [
+        [6, 0, line['tax_ids']],
+      ],
+      'price_subtotal': subtotal,
+      'price_subtotal_incl': gross,
+    });
+  }
+  return Quote(
+    lines,
+    roundTo(net, current.precision),
+    roundTo(tax, current.precision),
+  );
+}
+
 PosRecord cashRefundOrder(
   Catalog current,
   PosRecord original,
   int id,
   String date,
   String Function() uuid,
+  Map<int, double> quantities,
 ) {
+  final quote = cashRefundQuote(current, original, quantities);
+  final amount = current.payable(quote, const {'type': 'cash'});
   return <String, dynamic>{
     'uuid': uuid(),
     'flu_refund_of': id,
@@ -346,29 +422,18 @@ PosRecord cashRefundOrder(
     'date_order': date,
     'state': 'paid',
     'is_refund': true,
-    'amount_total': -number(original['amount_total']),
-    'amount_paid': -number(original['amount_paid']),
-    'amount_tax': -number(original['amount_tax']),
+    'amount_total': current.data['cash_only'] == true ? quote.total : amount,
+    'amount_paid': amount,
+    'amount_tax': quote.tax,
     'amount_return': 0,
+    'receipt_before_rounding': roundTo(quote.total, current.precision),
+    'receipt_rounding': roundTo(amount - quote.total, current.precision),
     'lines': [
-      for (final line in rows(original['refund_lines']))
+      for (final line in quote.lines)
         [
           0,
           0,
-          {
-            'uuid': uuid(),
-            'refunded_orderline_id': line['id'],
-            'product_id': relation(line['product_id']),
-            'full_product_name': line['full_product_name'],
-            'qty': -number(line['qty']),
-            'price_unit': line['price_unit'],
-            'discount': line['discount'],
-            'tax_ids': [
-              [6, 0, line['tax_ids']],
-            ],
-            'price_subtotal': -number(line['price_subtotal']),
-            'price_subtotal_incl': -number(line['price_subtotal_incl']),
-          },
+          {...line, 'uuid': uuid()}..remove('product_uom_id'),
         ],
     ],
     'payment_ids': [
@@ -378,7 +443,7 @@ PosRecord cashRefundOrder(
         {
           'uuid': uuid(),
           'payment_date': date,
-          'amount': -number(original['amount_paid']),
+          'amount': amount,
           'payment_method_id': original['refund_method'],
         },
       ],

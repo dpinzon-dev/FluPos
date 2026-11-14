@@ -30,7 +30,7 @@ class _ScannerPageState extends State<ScannerPage> {
   bool accepted = false;
 
   bool editing = false;
-  double windowScale = .72;
+  late double windowScale = widget.register.scannerScale;
   Offset windowCenter = const Offset(.5, .45);
   bool movingWindow = false;
 
@@ -201,7 +201,23 @@ class _ScannerPageState extends State<ScannerPage> {
                       max: .9,
                       value: windowScale,
                       onChangeStart: (_) => movingWindow = true,
-                      onChangeEnd: (_) => movingWindow = false,
+                      onChangeEnd: (value) async {
+                        movingWindow = false;
+                        try {
+                          await widget.register.saveSettings(scanScale: value);
+                        } catch (_) {
+                          if (!context.mounted) return;
+                          ScaffoldMessenger.of(context).showSnackBar(
+                            SnackBar(
+                              content: Text(
+                                context.tr(
+                                  'No se pudo guardar el tamaño del escáner.',
+                                ),
+                              ),
+                            ),
+                          );
+                        }
+                      },
                       onChanged: (value) => setState(() => windowScale = value),
                     ),
                   ],

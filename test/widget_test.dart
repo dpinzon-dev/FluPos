@@ -9,6 +9,7 @@ import 'package:flu_pos/data/odoo.dart';
 import 'package:flu_pos/domain/catalog_navigation.dart';
 import 'package:flu_pos/presentation/catalog/product_tile_assets.dart';
 import 'package:flu_pos/presentation/checkout/quick_add_sheet.dart';
+import 'package:flu_pos/presentation/orders/refund_dialog.dart';
 import 'package:flu_pos/presentation/settings/printer_settings.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_localizations/flutter_localizations.dart';
@@ -84,6 +85,57 @@ class ClosingOdoo extends Odoo {
       }
     }
     throw StateError('Unexpected RPC: $model.$method');
+  }
+}
+
+class RefundOdoo extends ClosingOdoo {
+  RefundOdoo(this.lines) : super('opened', closeDuringSend: true);
+
+  final List<PosRecord> lines;
+
+  @override
+  Future<dynamic> call(
+    String model,
+    String method,
+    PosRecord args, {
+    Duration responseTimeout = const Duration(seconds: 12),
+  }) async {
+    if (method == 'read') {
+      if (model == 'pos.order') {
+        return <PosRecord>[
+          {
+            'id': 14,
+            'config_id': [1, 'Caja'],
+            'state': 'paid',
+            'fiscal_position_id': false,
+            'account_move': false,
+            'payment_ids': [41],
+            'lines': [71, 72],
+          },
+        ];
+      }
+      if (model == 'pos.payment') {
+        return <PosRecord>[
+          {
+            'payment_method_id': [1, 'Efectivo'],
+            'is_change': false,
+          },
+        ];
+      }
+      if (model == 'pos.order.line') {
+        return [
+          for (final line in lines)
+            {
+              ...line,
+              'pack_lot_ids': <int>[],
+              'combo_line_ids': <int>[],
+              'combo_parent_id': false,
+              'custom_attribute_value_ids': <int>[],
+            },
+        ];
+      }
+    }
+    return super.call(model, method, args, responseTimeout: responseTimeout);
   }
 }
 
@@ -384,11 +436,159 @@ void main() {
     await tester.tap(find.byTooltip('Cantidad'));
     await tester.tap(find.text('3'));
     await tester.pumpAndSettle();
+    await tester.tap(find.byTooltip('Borrar la cantidad'));
+    await tester.pumpAndSettle();
+    expect(find.text('×0'), findsOneWidget);
+    await tester.tap(find.text('4'));
+    await tester.pumpAndSettle();
     await tester.tap(find.byTooltip('Agregar al carrito'));
     await tester.pumpAndSettle();
     expect(line?.price, 500);
-    expect(line?.quantity, 3);
+    expect(line?.quantity, 4);
   });
+
+  final original = {
+    'refund_method': 1,
+    'refund_lines': [
+      {
+        'id': 71,
+        'product_id': [10, 'Queso'],
+        'full_product_name': 'Queso',
+        'product_uom_id': [3, 'kg'],
+        'qty': 1.0,
+        'refunded_qty': .7,
+        'price_unit': 1000.0,
+        'discount': 0.0,
+        'tax_ids': [51],
+        'price_subtotal': 1000.0,
+        'price_subtotal_incl': 1190.0,
+      },
+      {
+        'id': 72,
+        'product_id': [11, 'Pan'],
+        'full_product_name': 'Pan',
+        'qty': 3,
+        'refunded_qty': 0,
+        'price_unit': 500,
+        'discount': 0.0,
+        'tax_ids': <int>[],
+        'price_subtotal': 1500.0,
+        'price_subtotal_incl': 1500.0,
+      },
+    ],
+  };
+
+  test(
+    'una devolución parcial usa la cantidad pendiente y conserva precios e impuestos',
+    () {
+      var uuid = 0;
+      final refund = cashRefundOrder(
+        fixture,
+        original,
+        14,
+        odooDate(time),
+        () => '${uuid++}',
+        {71: .3},
+      );
+      final line = (refund['lines'] as List).single[2] as PosRecord;
+      expect(line['refunded_orderline_id'], 71);
+      expect(line['qty'], -.3);
+      expect(line['price_unit'], 1000);
+      expect(refund['amount_tax'], -57);
+      expect(refund['amount_total'], -357);
+      expect(refund['amount_paid'], -350);
+      expect(refund['receipt_rounding'], 7);
+      expect(
+        () => cashRefundQuote(fixture, original, {71: .31}),
+        throwsFormatException,
+      );
+      expect(
+        () => cashRefundQuote(fixture, original, {99: 1}),
+        throwsFormatException,
+      );
+    },
+  );
+
+  test(
+    'la sincronización vuelve a verificar el saldo antes de devolver',
+    () async {
+      final lines = rows(original['refund_lines']);
+      final odoo = RefundOdoo([
+        {...lines.first, 'refunded_qty': .8},
+        lines.last,
+      ]);
+      addTearDown(odoo.close);
+      var uuid = 0;
+      final refund = cashRefundOrder(
+        fixture,
+        original,
+        14,
+        odooDate(time),
+        () => '${uuid++}',
+        {71: .3},
+      );
+      await expectLater(odoo.send(refund, 1, 1), throwsA(isA<OdooError>()));
+      expect(odoo.writes, isEmpty);
+      final revised = cashRefundOrder(
+        fixture,
+        original,
+        14,
+        odooDate(time),
+        () => '${uuid++}',
+        {71: .2},
+      );
+      await expectLater(
+        odoo.send(revised, 1, 1),
+        throwsA(isA<SessionClosed>()),
+      );
+      final sentLines = odoo.writes.single['order']['lines'] as List;
+      expect(sentLines.single[2]['refunded_orderline_id'], 71);
+      expect(sentLines.single[2]['qty'], -.2);
+    },
+  );
+
+  testWidgets(
+    'el selector de devolución impide exceder el saldo y devuelve solo las líneas elegidas',
+    (tester) async {
+      Map<int, double>? selection;
+      await tester.pumpWidget(
+        MaterialApp(
+          locale: const Locale('es'),
+          supportedLocales: const [Locale('es')],
+          localizationsDelegates: GlobalMaterialLocalizations.delegates,
+          home: Scaffold(
+            body: Builder(
+              builder: (context) => TextButton(
+                onPressed: () async {
+                  selection = await showDialog<Map<int, double>>(
+                    context: context,
+                    builder: (_) => RefundDialog(
+                      catalog: fixture,
+                      original: original,
+                      money: fixture.money,
+                    ),
+                  );
+                },
+                child: const Text('Abrir'),
+              ),
+            ),
+          ),
+        ),
+      );
+      await tester.tap(find.text('Abrir'));
+      await tester.pumpAndSettle();
+      final confirm = find.widgetWithText(FilledButton, 'Registrar devolución');
+      expect(tester.widget<FilledButton>(confirm).onPressed, isNull);
+      await tester.enterText(find.byKey(const ValueKey(71)), '0,4');
+      await tester.pumpAndSettle();
+      expect(tester.widget<FilledButton>(confirm).onPressed, isNull);
+      await tester.enterText(find.byKey(const ValueKey(71)), '0,3');
+      await tester.pumpAndSettle();
+      await tester.tap(confirm);
+      await tester.pumpAndSettle();
+      expect(selection, {71: .3});
+    },
+  );
 
   testWidgets(
     'el redondeo llega al recibo en pantalla y al HTML de impresión',
@@ -461,6 +661,9 @@ void main() {
       },
     ];
     expect(register.refundStatus(24), 'Reembolso pendiente');
+    expect(register.hasPendingRefund(24), isTrue);
+    register.history.single['remote'] = 'REFUND';
+    expect(register.hasPendingRefund(24), isFalse);
   });
   test('el formato y las teclas rápidas se definen por moneda', () {
     expect(CurrencyFormat.forCode('COP').keypad(0), ['0', '00', '000']);

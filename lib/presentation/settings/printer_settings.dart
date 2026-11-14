@@ -5,6 +5,9 @@ import 'package:flu_pos/presentation/app_language.dart';
 
 const printerWidths = {58: 384, 80: 576, 76: 512, 57: 384, 112: 832};
 
+bool printsBluetoothLogo(Map<String, dynamic> settings) =>
+    settings['print_logo'] != false;
+
 const printerComponentUnavailable =
     'La impresión requiere el APK actualizado de FluPos para Android. Si estás depurando, detén la app y vuelve a ejecutarla.';
 
@@ -99,7 +102,7 @@ class PrinterSettings extends StatelessWidget {
         if (direct) ...[
           SwitchListTile(
             title: Text(context.tr('Imprimir logo en Bluetooth')),
-            value: settings['print_logo'] == true,
+            value: printsBluetoothLogo(settings),
             onChanged: (value) => register.saveSettings(
               printSettings: {...settings, 'print_logo': value},
             ),

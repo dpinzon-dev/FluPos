@@ -294,7 +294,7 @@ ${paragraphs(receiptHeading(context))}
           'address': printer['address'],
           'width': printer['dots'] ?? printerWidths[printer['paper'] ?? 58],
           'lines': directLines(context),
-          if (printer['print_logo'] == true) 'logo': logoBytes,
+          if (printsBluetoothLogo(printer)) 'logo': logoBytes,
         });
       } else {
         await channel.invokeMethod<void>('print', {'html': printHtml(context)});

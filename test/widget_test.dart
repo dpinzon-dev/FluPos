@@ -447,19 +447,16 @@ void main() {
       findsOneWidget,
     );
     expect(find.text('500'), findsNothing);
-    await tester.tap(find.text('4'));
-    await tester.pumpAndSettle();
     await tester.tap(find.byTooltip('Agregar al carrito'));
     await tester.pumpAndSettle();
     expect(line, isNull);
-    await tester.tap(find.byTooltip('Cantidad'));
     await tester.tap(find.text('6'));
     await tester.tap(find.text('00'));
     await tester.pumpAndSettle();
     await tester.tap(find.byTooltip('Agregar al carrito'));
     await tester.pumpAndSettle();
     expect(line?.price, 600);
-    expect(line?.quantity, 4);
+    expect(line?.quantity, 1);
   });
 
   final original = {

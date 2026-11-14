@@ -157,6 +157,7 @@ class _QuickAddSheetState extends State<QuickAddSheet> {
     onPressed: () => setState(() {
       priceDigits = '';
       quantityDigits = '1';
+      editingQuantity = false;
       replaceQuantity = true;
     }),
     icon: const Text('C', style: TextStyle(fontWeight: FontWeight.bold)),

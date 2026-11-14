@@ -213,8 +213,7 @@ const _translations = {
     'No se pudo enviar el recibo a la impresora Bluetooth.':
         'Could not send the receipt to the Bluetooth printer.',
     'Aproximar peso cada': 'Round weight to increments of',
-    'Borrar todo el precio': 'Clear the price',
-    'Borrar la cantidad': 'Clear the quantity',
+    'Borrar precio y cantidad': 'Clear price and quantity',
     'No se pudo guardar el tamaño del escáner.':
         'Could not save the scanner window size.',
     'Buscar por número de ticket': 'Search by receipt number',

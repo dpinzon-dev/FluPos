@@ -153,16 +153,11 @@ class _QuickAddSheetState extends State<QuickAddSheet> {
   }
 
   Widget clearButton() => IconButton.filledTonal(
-    tooltip: context.tr(
-      editingQuantity ? 'Borrar la cantidad' : 'Borrar todo el precio',
-    ),
+    tooltip: context.tr('Borrar precio y cantidad'),
     onPressed: () => setState(() {
-      if (editingQuantity) {
-        quantityDigits = '';
-        replaceQuantity = false;
-      } else {
-        priceDigits = '';
-      }
+      priceDigits = '';
+      quantityDigits = '';
+      replaceQuantity = false;
     }),
     icon: const Text('C', style: TextStyle(fontWeight: FontWeight.bold)),
   );

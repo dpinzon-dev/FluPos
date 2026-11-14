@@ -4,7 +4,7 @@ import 'package:flu_pos/domain/pos.dart';
 import 'package:flu_pos/application/register.dart';
 import 'package:flu_pos/presentation/checkout/receipt_page.dart';
 import 'package:flu_pos/presentation/app_language.dart';
-import 'package:flu_pos/presentation/orders/refund_dialog.dart';
+import 'package:flu_pos/presentation/orders/refund_page.dart';
 
 Future<void> openOdoo(
   BuildContext context,
@@ -88,12 +88,14 @@ class _OrderHistoryPageState extends State<OrderHistoryPage> {
     try {
       final original = await widget.register.refundOptions(id);
       if (!mounted || ModalRoute.of(context)?.isCurrent != true) return;
-      final quantities = await showDialog<Map<int, double>>(
-        context: context,
-        builder: (_) => RefundDialog(
-          catalog: widget.register.catalog!,
-          original: original,
-          money: widget.register.money,
+      final quantities = await Navigator.of(context).push(
+        MaterialPageRoute<Map<int, double>>(
+          builder: (_) => RefundPage(
+            catalog: widget.register.catalog!,
+            original: original,
+            money: widget.register.money,
+            reference: record['name'] as String,
+          ),
         ),
       );
       if (!mounted || quantities == null) return;

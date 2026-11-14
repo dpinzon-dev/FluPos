@@ -156,8 +156,8 @@ const _translations = {
     'No se pudo abrir Odoo en el navegador.':
         'Could not open Odoo in the browser.',
     'Reembolsar en efectivo': 'Refund in cash',
-    'Indica la cantidad de cada producto que quieres devolver.':
-        'Enter the quantity you want to return for each product.',
+    'Cantidad original': 'Original quantity',
+    'Cantidad a devolver': 'Quantity to return',
     'Disponible para devolver': 'Available to return',
     'Total a devolver': 'Total to refund',
     'Ingresa una cantidad dentro del límite.':

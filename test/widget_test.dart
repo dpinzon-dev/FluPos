@@ -9,7 +9,7 @@ import 'package:flu_pos/data/odoo.dart';
 import 'package:flu_pos/domain/catalog_navigation.dart';
 import 'package:flu_pos/presentation/catalog/product_tile_assets.dart';
 import 'package:flu_pos/presentation/checkout/quick_add_sheet.dart';
-import 'package:flu_pos/presentation/orders/refund_dialog.dart';
+import 'package:flu_pos/presentation/orders/refund_page.dart';
 import 'package:flu_pos/presentation/settings/printer_settings.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_localizations/flutter_localizations.dart';
@@ -572,12 +572,14 @@ void main() {
             body: Builder(
               builder: (context) => TextButton(
                 onPressed: () async {
-                  selection = await showDialog<Map<int, double>>(
-                    context: context,
-                    builder: (_) => RefundDialog(
-                      catalog: fixture,
-                      original: original,
-                      money: fixture.money,
+                  selection = await Navigator.of(context).push(
+                    MaterialPageRoute<Map<int, double>>(
+                      builder: (_) => RefundPage(
+                        catalog: fixture,
+                        original: original,
+                        money: fixture.money,
+                        reference: 'Ticket 14',
+                      ),
                     ),
                   );
                 },
@@ -589,16 +591,41 @@ void main() {
       );
       await tester.tap(find.text('Abrir'));
       await tester.pumpAndSettle();
+      expect(find.byType(AlertDialog), findsNothing);
+      expect(find.text('Ticket 14'), findsOneWidget);
+      expect(find.text('Cantidad original · 1 kg'), findsOneWidget);
+      expect(find.text('Disponible para devolver · 0,3 kg'), findsOneWidget);
       final confirm = find.widgetWithText(FilledButton, 'Registrar devolución');
+      final cheese = find.byKey(const ValueKey('refund-line-71'));
+      Finder quantityButton(Finder line, String label) => find.descendant(
+        of: line,
+        matching: find.byWidgetPredicate(
+          (widget) => widget is IconButton && widget.tooltip == label,
+        ),
+      );
+      final add = quantityButton(cheese, 'Añadir una unidad');
+      final remove = quantityButton(cheese, 'Quitar una unidad');
+      expect(tester.widget<FilledButton>(confirm).onPressed, isNull);
+      expect(tester.widget<IconButton>(remove).onPressed, isNull);
+      await tester.tap(add);
+      await tester.pumpAndSettle();
+      expect(tester.widget<IconButton>(add).onPressed, isNull);
+      await tester.tap(remove);
+      await tester.pumpAndSettle();
       expect(tester.widget<FilledButton>(confirm).onPressed, isNull);
       await tester.enterText(find.byKey(const ValueKey(71)), '0,4');
       await tester.pumpAndSettle();
       expect(tester.widget<FilledButton>(confirm).onPressed, isNull);
       await tester.enterText(find.byKey(const ValueKey(71)), '0,3');
       await tester.pumpAndSettle();
+      final bread = find.byKey(const ValueKey('refund-line-72'));
+      final addBread = quantityButton(bread, 'Añadir una unidad');
+      await tester.ensureVisible(addBread);
+      await tester.tap(addBread);
+      await tester.pumpAndSettle();
       await tester.tap(confirm);
       await tester.pumpAndSettle();
-      expect(selection, {71: .3});
+      expect(selection, {71: .3, 72: 1});
     },
   );
 

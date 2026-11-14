@@ -438,7 +438,7 @@ void main() {
     await tester.pumpAndSettle();
     await tester.tap(find.byTooltip('Borrar precio y cantidad'));
     await tester.pumpAndSettle();
-    expect(find.text('×0'), findsOneWidget);
+    expect(find.text('×1'), findsOneWidget);
     expect(
       find.byWidgetPredicate(
         (widget) =>

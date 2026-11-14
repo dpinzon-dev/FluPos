@@ -156,8 +156,8 @@ class _QuickAddSheetState extends State<QuickAddSheet> {
     tooltip: context.tr('Borrar precio y cantidad'),
     onPressed: () => setState(() {
       priceDigits = '';
-      quantityDigits = '';
-      replaceQuantity = false;
+      quantityDigits = '1';
+      replaceQuantity = true;
     }),
     icon: const Text('C', style: TextStyle(fontWeight: FontWeight.bold)),
   );

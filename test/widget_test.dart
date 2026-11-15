@@ -218,6 +218,8 @@ void main() {
   testWidgets('mantener presionado el precio abre el editor en el carrito', (
     tester,
   ) async {
+    await tester.binding.setSurfaceSize(const Size(360, 800));
+    addTearDown(() => tester.binding.setSurfaceSize(null));
     final register = Register()
       ..catalog = Catalog({
         ...fixture.data,
@@ -225,9 +227,17 @@ void main() {
         'categories': [],
         'customers': [],
         'can_set_price': true,
+        'products': [
+          ...fixture.products,
+          {'id': 11, 'display_name': 'Sin Registro', 'lst_price': 0},
+        ],
       })
       ..activeOrders = [
-        ActiveOrder(1, items: {10: 2}),
+        ActiveOrder(
+          1,
+          items: {10: 2},
+          quickItems: [const QuickSaleLine(11, 6000, 3)],
+        ),
       ];
     addTearDown(register.dispose);
     await tester.pumpWidget(
@@ -240,7 +250,18 @@ void main() {
     );
     await tester.tap(find.text('Ver carrito'));
     await tester.pumpAndSettle();
-    await tester.longPress(find.text('Und. COP 1.190 × 2'));
+    final regularPrice = find.text('Und. COP 1.190 × 2');
+    final quickPrice = find.text('Und. COP 6.000 × 3');
+    expect(
+      tester.getTopLeft(quickPrice).dx,
+      tester.getTopLeft(regularPrice).dx,
+    );
+    expect(tester.getSize(quickPrice), tester.getSize(regularPrice));
+    expect(
+      tester.getTopRight(find.text('COP 18.000')).dx,
+      tester.getTopRight(find.text('COP 2.380')).dx,
+    );
+    await tester.longPress(regularPrice);
     await tester.pumpAndSettle();
     expect(find.text('Cambiar precio unitario'), findsOneWidget);
     expect(find.text('1.190 COP'), findsOneWidget);
@@ -862,7 +883,8 @@ void main() {
     await tester.pumpAndSettle();
     await tester.tap(find.byTooltip('Borrar precio y cantidad'));
     await tester.pumpAndSettle();
-    expect(find.text('×1'), findsOneWidget);
+    expect(find.text('COP 0 × 1'), findsOneWidget);
+    expect(find.text('×1'), findsNothing);
     expect(
       find.byWidgetPredicate(
         (widget) =>
@@ -881,7 +903,8 @@ void main() {
     await tester.tap(find.text('2'));
     await tester.pumpAndSettle();
     expect(find.text('COP 6.000 × 2'), findsOneWidget);
-    expect(find.text('COP 14.280'), findsNothing);
+    expect(find.text('×2'), findsNothing);
+    expect(find.text('COP 12.000'), findsOneWidget);
     await tester.tap(find.byTooltip('Agregar al carrito'));
     await tester.pumpAndSettle();
     expect(line?.price, 6000);

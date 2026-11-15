@@ -934,76 +934,46 @@ class _SalePageState extends State<SalePage> {
                     for (final product in saleProducts.where(
                       (p) => items.containsKey(p['id']),
                     ))
-                      cartCard(
-                        child: Column(
-                          crossAxisAlignment: CrossAxisAlignment.stretch,
-                          children: [
-                            ListTile(
-                              leading: IconButton(
-                                tooltip: context.tr('Eliminar producto'),
-                                icon: const Icon(Icons.delete_outline),
+                      cartProductCard(
+                        product,
+                        quote?.lines.firstWhere(
+                          (line) => line['product_id'] == product['id'],
+                        ),
+                        trailing: product['to_weight'] == true
+                            ? TextButton(
                                 onPressed: register.saving
                                     ? null
-                                    : () => removeLine(product),
-                              ),
-                              title: Text(product['display_name'] as String),
-                              trailing: product['to_weight'] == true
-                                  ? TextButton(
-                                      onPressed: register.saving
-                                          ? null
-                                          : () => editWeight(product),
-                                      child: Text(
-                                        "${quantityLabel(items[product['id']]!)} ${(product['uom_id'] as List?)?.last ?? ''}",
-                                      ),
-                                    )
-                                  : Row(
-                                      mainAxisSize: MainAxisSize.min,
-                                      children: [
-                                        IconButton(
-                                          tooltip: context.tr(
-                                            'Quitar una unidad',
-                                          ),
-                                          icon: const Icon(
-                                            Icons.remove_circle_outline,
-                                          ),
-                                          onPressed:
-                                              (items[product['id']] ?? 0) <= 1
-                                              ? null
-                                              : () => register.quantity(
-                                                  product['id'] as int,
-                                                  -1,
-                                                ),
-                                        ),
-                                        Text('${items[product['id']]}'),
-                                        IconButton(
-                                          tooltip: context.tr(
-                                            'Añadir una unidad',
-                                          ),
-                                          icon: const Icon(
-                                            Icons.add_circle_outline,
-                                          ),
-                                          onPressed: () => register.quantity(
+                                    : () => editWeight(product),
+                                child: Text(
+                                  "${quantityLabel(items[product['id']]!)} ${(product['uom_id'] as List?)?.last ?? ''}",
+                                ),
+                              )
+                            : Row(
+                                mainAxisSize: MainAxisSize.min,
+                                children: [
+                                  IconButton(
+                                    tooltip: context.tr('Quitar una unidad'),
+                                    icon: const Icon(
+                                      Icons.remove_circle_outline,
+                                    ),
+                                    onPressed: (items[product['id']] ?? 0) <= 1
+                                        ? null
+                                        : () => register.quantity(
                                             product['id'] as int,
-                                            1,
+                                            -1,
                                           ),
-                                        ),
-                                      ],
+                                  ),
+                                  Text('${items[product['id']]}'),
+                                  IconButton(
+                                    tooltip: context.tr('Añadir una unidad'),
+                                    icon: const Icon(Icons.add_circle_outline),
+                                    onPressed: () => register.quantity(
+                                      product['id'] as int,
+                                      1,
                                     ),
-                            ),
-                            Padding(
-                              padding: const EdgeInsets.fromLTRB(16, 0, 16, 12),
-                              child: quote == null
-                                  ? Text(context.tr('Revisa el precio'))
-                                  : linePrices(
-                                      quote.lines.firstWhere(
-                                        (line) =>
-                                            line['product_id'] == product['id'],
-                                      ),
-                                      product,
-                                    ),
-                            ),
-                          ],
-                        ),
+                                  ),
+                                ],
+                              ),
                       ),
                     for (var index = 0; index < quickItems.length; index++)
                       quickCartLine(
@@ -1078,44 +1048,39 @@ class _SalePageState extends State<SalePage> {
           'id': item.productId,
           'display_name': context.tr('Producto retirado del catálogo'),
         };
-    return cartCard(
-      child: ListTile(
-        leading: IconButton(
-          tooltip: context.tr('Eliminar producto'),
-          icon: const Icon(Icons.delete_outline),
-          onPressed: register.saving
-              ? null
-              : () => removeLine(product, quickItem: item),
-        ),
-        title: Text(product['display_name'] as String),
-        trailing: Row(
-          mainAxisSize: MainAxisSize.min,
-          children: [
-            IconButton(
-              tooltip: context.tr('Quitar una unidad'),
-              icon: const Icon(Icons.remove_circle_outline),
-              onPressed: register.saving || item.quantity <= 1
-                  ? null
-                  : () => register.quickQuantity(item, -1),
-            ),
-            Text('${item.quantity}'),
-            IconButton(
-              tooltip: context.tr('Añadir una unidad'),
-              icon: const Icon(Icons.add_circle_outline),
-              onPressed: register.saving
-                  ? null
-                  : () => register.quickQuantity(item, 1),
-            ),
-          ],
-        ),
-        subtitle: line == null
-            ? null
-            : linePrices(line, product, quickItem: item),
+    return cartProductCard(
+      product,
+      line,
+      quickItem: item,
+      trailing: Row(
+        mainAxisSize: MainAxisSize.min,
+        children: [
+          IconButton(
+            tooltip: context.tr('Quitar una unidad'),
+            icon: const Icon(Icons.remove_circle_outline),
+            onPressed: register.saving || item.quantity <= 1
+                ? null
+                : () => register.quickQuantity(item, -1),
+          ),
+          Text('${item.quantity}'),
+          IconButton(
+            tooltip: context.tr('Añadir una unidad'),
+            icon: const Icon(Icons.add_circle_outline),
+            onPressed: register.saving
+                ? null
+                : () => register.quickQuantity(item, 1),
+          ),
+        ],
       ),
     );
   }
 
-  Widget cartCard({required Widget child}) => Card.outlined(
+  Widget cartProductCard(
+    PosRecord product,
+    PosRecord? line, {
+    required Widget trailing,
+    QuickSaleLine? quickItem,
+  }) => Card.outlined(
     margin: const EdgeInsets.only(bottom: 8),
     shape: RoundedRectangleBorder(
       borderRadius: BorderRadius.circular(12),
@@ -1124,7 +1089,28 @@ class _SalePageState extends State<SalePage> {
         width: 1.2,
       ),
     ),
-    child: child,
+    child: Column(
+      crossAxisAlignment: CrossAxisAlignment.stretch,
+      children: [
+        ListTile(
+          leading: IconButton(
+            tooltip: context.tr('Eliminar producto'),
+            icon: const Icon(Icons.delete_outline),
+            onPressed: register.saving
+                ? null
+                : () => removeLine(product, quickItem: quickItem),
+          ),
+          title: Text(product['display_name'] as String),
+          trailing: trailing,
+        ),
+        Padding(
+          padding: const EdgeInsets.fromLTRB(16, 0, 16, 12),
+          child: line == null
+              ? Text(context.tr('Revisa el precio'))
+              : linePrices(line, product, quickItem: quickItem),
+        ),
+      ],
+    ),
   );
 
   Widget orders() {

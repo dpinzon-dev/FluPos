@@ -54,6 +54,10 @@ class _QuickAddSheetState extends State<QuickAddSheet> {
     );
     final quantity = int.tryParse(quantityDigits) ?? 0;
     final item = QuickSaleLine(widget.product['id'] as int, price, quantity);
+    final formattedTotal = catalog.money(
+      price * quantity,
+      symbol: widget.symbol,
+    );
     final theme = Theme.of(context);
     final keypad = Expanded(
       child: NumericKeypad(
@@ -130,10 +134,18 @@ class _QuickAddSheetState extends State<QuickAddSheet> {
                     onTap: () => setState(() => editingQuantity = false),
                   ),
                 ),
-                TextButton(
-                  onPressed: () => setState(() => editingQuantity = true),
-                  child: Text(
-                    '×${quantityDigits.isEmpty ? '0' : quantityDigits}',
+                Expanded(
+                  child: Padding(
+                    padding: const EdgeInsets.symmetric(horizontal: 12),
+                    child: FittedBox(
+                      fit: BoxFit.scaleDown,
+                      alignment: Alignment.centerRight,
+                      child: Text(
+                        formattedTotal,
+                        semanticsLabel:
+                            '${context.tr('Resultado de la multiplicación')}: $formattedTotal',
+                      ),
+                    ),
                   ),
                 ),
                 if (!widget.leftHanded) clearButton(),

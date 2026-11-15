@@ -57,6 +57,7 @@ const _translations = {
     'Conéctate a Odoo para verificar el permiso de cambiar precios.':
         'Connect to Odoo to verify your permission to change prices.',
     'Precio × cantidad': 'Price × quantity',
+    'Resultado de la multiplicación': 'Multiplication result',
     'Cantidad': 'Quantity',
     'Borrar un dígito': 'Delete one digit',
     'Agregar al carrito': 'Add to cart',

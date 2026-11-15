@@ -157,8 +157,12 @@ const _translations = {
     'Buscar cliente': 'Search customers',
     'Venta sin cliente': 'Sale without a customer',
     'No hay clientes para esta búsqueda.': 'No customers match this search.',
-    'Tarifa o posición fiscal incompatible':
-        'Unsupported price list or fiscal position',
+    'Actualiza el catálogo para verificar este cliente.':
+        'Refresh the catalog to check this customer.',
+    'FluPos no puede aplicar la posición fiscal de este cliente.':
+        'FluPos cannot apply this customer’s fiscal position.',
+    'FluPos no puede aplicar la tarifa de este cliente.':
+        'FluPos cannot apply this customer’s pricelist.',
     'Código sin producto: {code}': 'No product for barcode {code}',
     'No se pudo usar la cámara. Revisa el permiso de Android.':
         'Could not use the camera. Check the Android permission.',

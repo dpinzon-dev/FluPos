@@ -28,7 +28,9 @@ class Register extends ChangeNotifier {
   Map<int, num> get cart => activeOrder.items;
   PosRecord? get customer => catalog?.customers
       .where(
-        (row) => row['id'] == activeOrder.customerId && supportsCustomer(row),
+        (row) =>
+            row['id'] == activeOrder.customerId &&
+            customerRestriction(row) == null,
       )
       .firstOrNull;
   bool busy = false;
@@ -577,10 +579,31 @@ class Register extends ChangeNotifier {
     _ordersChanged();
   }
 
-  bool supportsCustomer(PosRecord row) {
+  String? customerRestriction(PosRecord row) {
+    final data = catalog!.data;
+    final prices = data['available_pricelists'];
+    final positions = data['available_fiscal_positions'];
     final pricelist = relation(row['property_product_pricelist']);
-    return row['property_account_position_id'] == false &&
-        (pricelist == null || pricelist == catalog!.data['pricelist']);
+    final fiscalPosition = relation(
+      row['fiscal_position_id'] ?? row['property_account_position_id'],
+    );
+    // Older cached catalogs lack the POS lists, so only allow known defaults.
+    if (prices == null || positions == null) {
+      if (fiscalPosition != null ||
+          (pricelist != null && pricelist != data['pricelist'])) {
+        return 'Actualiza el catálogo para verificar este cliente.';
+      }
+      return null;
+    }
+    if (fiscalPosition != null && ids(positions).contains(fiscalPosition)) {
+      return 'FluPos no puede aplicar la posición fiscal de este cliente.';
+    }
+    if (pricelist != null &&
+        pricelist != data['pricelist'] &&
+        ids(prices).contains(pricelist)) {
+      return 'FluPos no puede aplicar la tarifa de este cliente.';
+    }
+    return null;
   }
 
   void addQuickItem(QuickSaleLine item) {
@@ -877,6 +900,7 @@ class Register extends ChangeNotifier {
           : await odoo.currentSession(current.config);
       Catalog? fresh;
       if (refresh ||
+          !current.data.containsKey('available_fiscal_positions') ||
           catalogEvent?['full'] == true ||
           (activeSession != null &&
               activeSession != current.session &&

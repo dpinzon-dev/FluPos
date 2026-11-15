@@ -52,20 +52,15 @@ class _CustomerPickerState extends State<CustomerPicker> {
                         itemCount: customers.length,
                         itemBuilder: (context, index) {
                           final row = customers[index];
-                          final supported = widget.register.supportsCustomer(
-                            row,
-                          );
+                          final restriction = widget.register
+                              .customerRestriction(row);
                           return ListTile(
                             title: Text(row['name'] as String),
-                            enabled: supported,
-                            subtitle: supported
+                            enabled: restriction == null,
+                            subtitle: restriction == null
                                 ? null
-                                : Text(
-                                    context.tr(
-                                      'Tarifa o posición fiscal incompatible',
-                                    ),
-                                  ),
-                            onTap: supported
+                                : Text(context.tr(restriction)),
+                            onTap: restriction == null
                                 ? () => Navigator.pop(context, row)
                                 : null,
                           );

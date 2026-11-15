@@ -1,3 +1,4 @@
+import 'package:flu_pos/presentation/checkout/customer_picker.dart';
 import 'package:flu_pos/presentation/checkout/payment_sheet.dart';
 import 'package:flu_pos/presentation/checkout/receipt_page.dart';
 import 'package:flu_pos/domain/pos.dart';
@@ -140,6 +141,84 @@ class RefundOdoo extends ClosingOdoo {
 }
 
 void main() {
+  testWidgets('el selector aplica las reglas de clientes de la caja', (
+    tester,
+  ) async {
+    final basic = {'id': 1, 'name': 'Cliente básico', 'vat': '12345'};
+    final external = {
+      'id': 2,
+      'name': 'Cliente con reglas externas',
+      'property_product_pricelist': [20, 'Ventas'],
+      'fiscal_position_id': [21, 'Otro punto de venta'],
+    };
+    final register = Register()
+      ..catalog = Catalog({
+        ...fixture.data,
+        'available_pricelists': [1, 30],
+        'available_fiscal_positions': [31],
+        'customers': [
+          basic,
+          external,
+          {
+            'id': 3,
+            'name': 'Cliente con tarifa especial',
+            'property_product_pricelist': [30, 'Tarifa especial'],
+          },
+          {
+            'id': 4,
+            'name': 'Cliente con posición fiscal especial',
+            'fiscal_position_id': [31, 'Posición especial'],
+          },
+        ],
+      });
+    addTearDown(register.dispose);
+    PosRecord? selected;
+    await tester.pumpWidget(
+      MaterialApp(
+        home: Builder(
+          builder: (context) => TextButton(
+            onPressed: () async {
+              selected = await showModalBottomSheet<PosRecord>(
+                context: context,
+                builder: (_) => CustomerPicker(register: register),
+              );
+            },
+            child: const Text('Clientes'),
+          ),
+        ),
+      ),
+    );
+    await tester.tap(find.text('Clientes'));
+    await tester.pumpAndSettle();
+    ListTile customerTile(String name) => tester.widget(
+      find.ancestor(of: find.text(name), matching: find.byType(ListTile)),
+    );
+    expect(customerTile('Cliente básico').enabled, isTrue);
+    expect(customerTile('Cliente con reglas externas').enabled, isTrue);
+    expect(customerTile('Cliente con tarifa especial').enabled, isFalse);
+    final fiscal = find.text('Cliente con posición fiscal especial');
+    final customerList = find.descendant(
+      of: find.byType(ListView),
+      matching: find.byType(Scrollable),
+    );
+    await tester.scrollUntilVisible(fiscal, 100, scrollable: customerList);
+    expect(
+      customerTile('Cliente con posición fiscal especial').enabled,
+      isFalse,
+    );
+    final externalTile = find.text('Cliente con reglas externas');
+    await tester.scrollUntilVisible(
+      externalTile,
+      -100,
+      scrollable: customerList,
+    );
+    await tester.tap(externalTile);
+    await tester.pumpAndSettle();
+    expect(selected, external);
+    register.activeOrder.customerId = external['id'] as int;
+    expect(register.customer, external);
+  });
+
   test(
     'COP conserva las teclas 00 y 000 con precisión contable de dos decimales',
     () {

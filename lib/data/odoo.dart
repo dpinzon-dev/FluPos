@@ -637,8 +637,11 @@ class Odoo {
       'company_id',
       'currency_id',
       'pricelist_id',
+      'use_pricelist',
+      'available_pricelist_ids',
       'payment_method_ids',
       'default_fiscal_position_id',
+      'fiscal_position_ids',
       'iface_available_categ_ids',
       'limit_categories',
       'cash_rounding',
@@ -700,7 +703,7 @@ class Odoo {
         [
           ...receiptCustomerFields,
           'property_product_pricelist',
-          'property_account_position_id',
+          'fiscal_position_id',
         ],
         domain: [
           [
@@ -845,6 +848,10 @@ class Odoo {
       'symbol_position': currency['position'],
       'precision': currency['rounding'],
       'pricelist': pricelist,
+      'available_pricelists': config['use_pricelist'] == true
+          ? ids(config['available_pricelist_ids'])
+          : <int>[],
+      'available_fiscal_positions': ids(config['fiscal_position_ids']),
       'products': await _catalogProducts(
         productRows,
         company,

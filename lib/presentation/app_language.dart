@@ -164,6 +164,12 @@ const _translations = {
     'FluPos no puede aplicar la tarifa de este cliente.':
         'FluPos cannot apply this customer’s pricelist.',
     'Código sin producto: {code}': 'No product for barcode {code}',
+    'Conéctate a Odoo para buscar este código.':
+        'Connect to Odoo to look up this barcode.',
+    'Odoo tardó demasiado en buscar este código.':
+        'Odoo took too long to look up this barcode.',
+    'El código de barras corresponde a varios productos.':
+        'This barcode matches multiple products.',
     'No se pudo usar la cámara. Revisa el permiso de Android.':
         'Could not use the camera. Check the Android permission.',
     'No se pudo abrir Odoo en el navegador.':

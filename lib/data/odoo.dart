@@ -524,6 +524,7 @@ class Odoo {
     int company,
     List<int> available, {
     List<int>? changed,
+    String? barcode,
   }) => search(
     'product.product',
     [
@@ -544,24 +545,84 @@ class Odoo {
       'default_code',
       'barcode',
       'attribute_line_ids',
-      'image_128',
+      if (barcode == null) 'image_128',
       'is_storable',
     ],
     domain: [
-      ['available_in_pos', '=', true],
+      if (barcode == null)
+        ['available_in_pos', '=', true]
+      else ...[
+        ['active', '=', true],
+        ['barcode', '=', barcode],
+      ],
       ['sale_ok', '=', true],
       [
         'company_id',
         'in',
         [false, company],
       ],
-      if (available.isNotEmpty) ['pos_categ_ids', 'child_of', available],
+      if (barcode == null && available.isNotEmpty)
+        ['pos_categ_ids', 'child_of', available],
       if (changed != null) ['id', 'in', changed],
     ],
     context: {
       'allowed_company_ids': [company],
     },
   );
+
+  Future<PosRecord?> productByBarcode(Catalog current, String barcode) async {
+    final company = current.company;
+    final matches = await _catalogProductRows(company, [], barcode: barcode);
+    if (matches.isEmpty) return null;
+    if (matches.length > 1) {
+      throw const OdooError(
+        'El código de barras corresponde a varios productos.',
+      );
+    }
+    final item = matches.single;
+    final taxes = {
+      for (final row in rows(current.data['product_taxes'] ?? []))
+        row['id']: row,
+    };
+    final categoryPaths = {
+      for (final row in rows(current.data['product_category_paths'] ?? []))
+        row['id']: row['parent_path'],
+    };
+    final missingTaxes = ids(
+      item['taxes_id'],
+    ).where((id) => !taxes.containsKey(id)).toList();
+    final category = relation(item['categ_id']);
+    final context = {
+      'allowed_company_ids': [company],
+    };
+    if (missingTaxes.isNotEmpty) {
+      final taxRows = await search(
+        'account.tax',
+        ['amount', 'amount_type', 'price_include', 'include_base_amount'],
+        domain: [
+          ['id', 'in', missingTaxes],
+          ['company_id', '=', company],
+        ],
+        context: {...context, 'active_test': false},
+      );
+      for (final tax in taxRows) {
+        taxes[tax['id']] = tax;
+      }
+    }
+    if (category != null && !categoryPaths.containsKey(category)) {
+      final record = await read('product.category', category, [
+        'parent_path',
+      ], context);
+      categoryPaths[category] = record['parent_path'];
+    }
+    return (await _catalogProducts(
+      matches,
+      company,
+      null,
+      taxes,
+      categoryPaths,
+    )).single;
+  }
 
   Future<List<PosRecord>> _catalogProducts(
     List<PosRecord> productRows,
@@ -952,7 +1013,8 @@ class Odoo {
             ..remove('receipt_local_code')
             ..remove('receipt_remote_name')
             ..remove('receipt_customer')
-            ..remove('receipt_cashier');
+            ..remove('receipt_cashier')
+            ..remove('receipt_product_units');
       try {
         await call('pos.order', 'sync_flupos_order', {
           'order': wireOrder,

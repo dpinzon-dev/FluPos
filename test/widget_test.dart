@@ -140,7 +140,108 @@ class RefundOdoo extends ClosingOdoo {
   }
 }
 
+class BarcodeOdoo extends Odoo {
+  BarcodeOdoo(this.products) : super('http://localhost', 'test', 'test');
+
+  final List<PosRecord> products;
+  late PosRecord searchArgs;
+
+  @override
+  Future<dynamic> call(
+    String model,
+    String method,
+    PosRecord args, {
+    Duration responseTimeout = const Duration(seconds: 12),
+  }) async {
+    if (model == 'product.product' && method == 'search_read') {
+      searchArgs = args;
+      return products;
+    }
+    throw StateError('Unexpected RPC: $model.$method');
+  }
+}
+
 void main() {
+  test(
+    'el escaneo busca por código exacto fuera del catálogo visible',
+    () async {
+      final odoo = BarcodeOdoo([
+        {
+          'id': 78,
+          'barcode': '0078',
+          'display_name': 'Producto sin categoría POS',
+          'available_in_pos': false,
+          'pos_categ_ids': <int>[],
+          'tracking': 'none',
+          'type': 'consu',
+          'taxes_id': [51],
+          'categ_id': [9, 'Despensa'],
+          'lst_price': 1000,
+        },
+      ]);
+      addTearDown(odoo.close);
+      final catalog = Catalog({
+        ...fixture.data,
+        'available_categories': [800],
+        'product_taxes': [
+          {'id': 51, 'amount': 19, 'amount_type': 'percent'},
+        ],
+        'product_category_paths': [
+          {'id': 9, 'parent_path': '1/9/'},
+        ],
+      });
+      final found = await odoo.productByBarcode(catalog, '0078');
+      expect(odoo.searchArgs['domain'], [
+        ['active', '=', true],
+        ['barcode', '=', '0078'],
+        ['sale_ok', '=', true],
+        [
+          'company_id',
+          'in',
+          [false, 1],
+        ],
+      ]);
+      expect(odoo.searchArgs['context'], {
+        'allowed_company_ids': [1],
+      });
+      expect(found?['unsupported'], isFalse);
+      expect(found?['category_path'], [1, 9]);
+      expect(found?['tax']['id'], 51);
+      expect(catalog.products.map((row) => row['id']), [10]);
+      odoo.products.add({...odoo.products.single, 'id': 79});
+      await expectLater(
+        odoo.productByBarcode(catalog, '0078'),
+        throwsA(isA<OdooError>()),
+      );
+    },
+  );
+
+  test('la orden local conserva el producto escaneado para cobrarlo', () {
+    final item = {
+      'id': 78,
+      'display_name': 'Producto escaneado',
+      'lst_price': 1000,
+      'to_weight': true,
+      'uom_id': [12, 'kg'],
+      'tax': {'id': 51, 'amount': 19, 'price_include': false},
+    };
+    final draft = ActiveOrder(1, items: {78: .5}, scannedProducts: {78: item});
+    final restored = ActiveOrder.fromJson(draft.toJson());
+    final register = Register()
+      ..catalog = fixture
+      ..activeOrders = [restored];
+    addTearDown(register.dispose);
+    expect(register.saleCatalog.products.last, item);
+    expect(fixture.products.map((row) => row['id']), [10]);
+    final quote = register.quote(fixture, time);
+    expect(quote.total, 595);
+    expect(quote.lines.single['qty'], .5);
+    expect(quote.lines.single['product_id'], 78);
+    register.activeOrders.add(ActiveOrder(2));
+    register.activeOrderId = 2;
+    expect(register.saleCatalog, same(fixture));
+  });
+
   testWidgets('el selector aplica las reglas de clientes de la caja', (
     tester,
   ) async {

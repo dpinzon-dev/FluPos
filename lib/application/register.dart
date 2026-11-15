@@ -63,8 +63,40 @@ class Register extends ChangeNotifier {
       .firstOrNull;
   bool get canSetPrice => catalog?.data['can_set_price'] == true;
 
-  Quote quote(Catalog snapshot, DateTime time) =>
-      snapshot.quote(cart, time, quickItems: quickItems);
+  Quote quote(Catalog snapshot, DateTime time) => snapshot
+      .withScannedProducts(activeOrder.scannedProducts.values)
+      .quote(cart, time, quickItems: quickItems);
+
+  Catalog get saleCatalog =>
+      catalog!.withScannedProducts(activeOrder.scannedProducts.values);
+
+  Future<PosRecord?> lookupBarcode(String code) async {
+    final current = catalog!;
+    final local = saleCatalog.products
+        .where((product) => product['barcode'] == code)
+        .firstOrNull;
+    if (local != null) return local;
+    final odoo = _odoo;
+    if (odoo == null) {
+      throw const OdooError('Conéctate a Odoo para buscar este código.');
+    }
+    return odoo.productByBarcode(current, code);
+  }
+
+  bool addScannedProduct(PosRecord product, {double? weight}) {
+    if (saving || !canSell) return false;
+    final id = product['id'] as int;
+    final quantity = (cart[id] ?? 0) + (weight ?? 1);
+    saleCatalog.withScannedProducts([product]).quote({
+      id: quantity,
+    }, DateTime.now());
+    if (!catalog!.products.any((row) => row['id'] == id)) {
+      activeOrder.scannedProducts[id] = product;
+    }
+    cart[id] = quantity;
+    _ordersChanged();
+    return true;
+  }
 
   int get pending => history
       .where((row) => row['remote'] == null && row['blocked'] != 2)
@@ -576,6 +608,7 @@ class Register extends ChangeNotifier {
   void removeProduct(int id) {
     if (saving) return;
     cart.remove(id);
+    activeOrder.scannedProducts.remove(id);
     _ordersChanged();
   }
 
@@ -702,6 +735,12 @@ class Register extends ChangeNotifier {
             .firstOrNull;
       }
       order['receipt_cashier'] = snapshot.data['receipt_cashier'];
+      if (activeOrder.scannedProducts.isNotEmpty) {
+        order['receipt_product_units'] = {
+          for (final entry in activeOrder.scannedProducts.entries)
+            '${entry.key}': entry.value['uom_id'],
+        };
+      }
       final next = [
         for (final draft in activeOrders)
           if (draft.id != activeOrderId) draft,

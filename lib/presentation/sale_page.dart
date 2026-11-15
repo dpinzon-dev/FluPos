@@ -134,9 +134,13 @@ class _SalePageState extends State<SalePage> {
     quantity.toStringAsFixed(6).replaceFirst(RegExp(r'\.?0+$'), ''),
   );
 
-  Future<bool> editWeight(PosRecord product, {bool adding = false}) async {
-    final snapshot = catalog;
-    final orderId = register.activeOrderId;
+  Future<bool> editWeight(
+    PosRecord product, {
+    bool adding = false,
+    bool scanned = false,
+  }) async {
+    final snapshot = register.saleCatalog.withScannedProducts([product]);
+    final order = register.activeOrder;
     final id = product['id'] as int;
     final byPrice = register.weightByPrice;
     final unit = (product['uom_id'] as List?)?.last.toString() ?? '';
@@ -198,12 +202,14 @@ class _SalePageState extends State<SalePage> {
       );
       if (!mounted ||
           value == null ||
-          orderId != register.activeOrderId ||
+          !identical(order, register.activeOrder) ||
           snapshot.config != catalog.config ||
+          (scanned && snapshot.session != catalog.session) ||
           register.saving) {
         return false;
       }
       final entered = weight(value);
+      if (scanned) return register.addScannedProduct(product, weight: entered);
       register.setWeight(id, adding ? number(current) + entered : entered);
       return true;
     } on FormatException catch (error) {
@@ -345,7 +351,7 @@ class _SalePageState extends State<SalePage> {
               builder: (_) => ScannerPage(
                 register: register,
                 onWeightedProduct: (product) =>
-                    editWeight(product, adding: true),
+                    editWeight(product, adding: true, scanned: true),
               ),
             ),
           ),
@@ -353,11 +359,12 @@ class _SalePageState extends State<SalePage> {
 
   @override
   Widget build(BuildContext context) {
+    final saleProducts = register.saleCatalog.products;
     final count = register.cart.entries.fold<int>(
       register.quickItems.fold<int>(0, (total, item) => total + item.quantity),
       (total, line) =>
           total +
-          (catalog.products.any(
+          (saleProducts.any(
                 (p) => p['id'] == line.key && p['to_weight'] == true,
               )
               ? 1
@@ -769,6 +776,7 @@ class _SalePageState extends State<SalePage> {
   }
 
   Widget basket() {
+    final saleProducts = register.saleCatalog.products;
     final items = register.cart;
     final quickItems = register.quickItems;
     final empty = register.activeOrder.isEmpty;
@@ -815,9 +823,8 @@ class _SalePageState extends State<SalePage> {
                   ),
                   children: [
                     for (final id in items.keys.where(
-                      (id) => !catalog.products.any(
-                        (product) => product['id'] == id,
-                      ),
+                      (id) =>
+                          !saleProducts.any((product) => product['id'] == id),
                     ))
                       ListTile(
                         title: Text(
@@ -833,7 +840,7 @@ class _SalePageState extends State<SalePage> {
                           child: Text(context.tr('Eliminar')),
                         ),
                       ),
-                    for (final product in catalog.products.where(
+                    for (final product in saleProducts.where(
                       (p) => items.containsKey(p['id']),
                     ))
                       cartCard(

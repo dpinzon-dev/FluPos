@@ -35,6 +35,20 @@ class Catalog {
   List<PosRecord> get categories => rows(data['categories']);
   List<PosRecord> get customers => rows(data['customers']);
   List<PosRecord> get methods => rows(data['methods']);
+  Catalog withScannedProducts(Iterable<PosRecord> scanned) {
+    if (scanned.isEmpty) return this;
+    final visible = products;
+    final visibleIds = {for (final product in visible) product['id']};
+    return Catalog({
+      ...data,
+      'products': [
+        ...visible,
+        for (final product in scanned)
+          if (!visibleIds.contains(product['id'])) product,
+      ],
+    });
+  }
+
   CurrencyFormat get currencyFormat => CurrencyFormat.forCode(currency);
   String formatInput(String input) => const CurrencyFormat().format(input);
 
@@ -222,13 +236,16 @@ class ActiveOrder {
     this.id, {
     Map<int, num>? items,
     List<QuickSaleLine>? quickItems,
+    Map<int, PosRecord>? scannedProducts,
     this.customerId,
   }) : items = items ?? {},
-       quickItems = quickItems ?? [];
+       quickItems = quickItems ?? [],
+       scannedProducts = scannedProducts ?? {};
 
   final int id;
   final Map<int, num> items;
   final List<QuickSaleLine> quickItems;
+  final Map<int, PosRecord> scannedProducts;
   bool get isEmpty => items.isEmpty && quickItems.isEmpty;
   int? customerId;
 
@@ -241,6 +258,10 @@ class ActiveOrder {
     quickItems: rows(
       data['quick_items'] ?? [],
     ).map(QuickSaleLine.fromJson).toList(),
+    scannedProducts: {
+      for (final product in rows(data['scanned_products'] ?? []))
+        product['id'] as int: product,
+    },
   );
 
   PosRecord toJson() => {
@@ -248,6 +269,8 @@ class ActiveOrder {
     'customer': customerId,
     'items': items.map((id, quantity) => MapEntry(id.toString(), quantity)),
     'quick_items': quickItems.map((item) => item.toJson()).toList(),
+    if (scannedProducts.isNotEmpty)
+      'scanned_products': scannedProducts.values.toList(),
   };
 }
 

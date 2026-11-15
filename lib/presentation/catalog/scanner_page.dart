@@ -1,9 +1,12 @@
-import 'package:flu_pos/domain/pos.dart';
 import 'dart:async';
+import 'dart:io';
+
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:mobile_scanner/mobile_scanner.dart';
 import 'package:flu_pos/application/register.dart';
+import 'package:flu_pos/data/odoo.dart';
+import 'package:flu_pos/domain/pos.dart';
 import 'package:flu_pos/presentation/app_language.dart';
 import 'package:flu_pos/presentation/top_notice.dart';
 
@@ -51,40 +54,61 @@ class _ScannerPageState extends State<ScannerPage> {
     lastSeen = now;
     if (repeatedFrame) return;
     final register = widget.register;
-    final catalog = register.catalog!;
-    final product = catalog.products
-        .where((p) => p['barcode'] == code)
-        .firstOrNull;
+    if (!register.canSell) return;
+    final snapshot = register.catalog!;
+    final order = register.activeOrder;
     var label = context
         .tr('Código sin producto: {code}')
         .replaceFirst('{code}', code);
-    if (product != null) {
-      final id = product['id'] as int;
-      label = product['display_name'] as String;
-      try {
-        if (product['unsupported'] != false) throw const FormatException();
+    editing = true;
+    try {
+      final product = await register
+          .lookupBarcode(code)
+          .timeout(const Duration(seconds: 5));
+      if (!mounted ||
+          ModalRoute.of(context)?.isCurrent != true ||
+          !identical(order, register.activeOrder) ||
+          snapshot.config != register.catalog?.config ||
+          snapshot.session != register.catalog?.session ||
+          !register.canSell ||
+          register.saving) {
+        return;
+      }
+      if (product != null) {
+        final id = product['id'] as int;
+        label = product['display_name'] as String;
+        if (product['unsupported'] == true) throw const FormatException();
         if (product['to_weight'] == true) {
           unawaited(playScanFeedback());
-          editing = true;
-          try {
-            if (!await widget.onWeightedProduct(product) || !mounted) return;
-          } finally {
-            editing = false;
-          }
+          if (!await widget.onWeightedProduct(product) || !mounted) return;
           final unit = (product['uom_id'] as List?)?.last ?? '';
           label =
-              '$label · ${catalog.formatInput(register.cart[id].toString())} $unit';
+              '$label · ${snapshot.formatInput(register.cart[id].toString())} $unit';
         } else {
-          catalog.quote({id: (register.cart[id] ?? 0) + 1}, DateTime.now());
-          register.quantity(id, 1);
+          if (!register.addScannedProduct(product)) return;
           unawaited(playScanFeedback());
           label = '$label ×${register.cart[id]}';
         }
-      } on FormatException {
-        label = '$label · ${context.tr('No disponible')}';
       }
+    } on FormatException {
+      if (!mounted) return;
+      label = '$label · ${context.tr('No disponible')}';
+    } on OdooError catch (error) {
+      if (!mounted) return;
+      label = context.tr(error.message);
+    } on SocketException {
+      if (!mounted) return;
+      label = context.tr('Conéctate a Odoo para buscar este código.');
+    } on TimeoutException {
+      if (!mounted) return;
+      label = context.tr('Odoo tardó demasiado en buscar este código.');
+    } finally {
+      editing = false;
+      lastSeen = DateTime.now();
     }
-    showTopNotice(context, label);
+    if (mounted && ModalRoute.of(context)?.isCurrent == true) {
+      showTopNotice(context, label);
+    }
   }
 
   Future<void> playScanFeedback() async {

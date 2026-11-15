@@ -169,6 +169,8 @@ class _ReceiptPageState extends State<ReceiptPage> {
   String lineUnit(BuildContext context, PosRecord line) {
     final unit =
         line['product_uom_id'] ??
+        (order['receipt_product_units']
+            as PosRecord?)?['${line['product_id']}'] ??
         catalog.products
             .where((product) => product['id'] == line['product_id'])
             .firstOrNull?['uom_id'];

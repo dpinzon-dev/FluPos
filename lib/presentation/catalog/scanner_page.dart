@@ -39,12 +39,14 @@ class _ScannerPageState extends State<ScannerPage> {
     if (editing ||
         movingWindow ||
         !mounted ||
+        ModalRoute.of(context)?.isCurrent != true ||
         !camera.value.isRunning ||
         widget.register.saving) {
       return;
     }
-    final code = capture.barcodes.firstOrNull?.rawValue;
-    if (code == null || code.isEmpty) return;
+    final barcode = capture.barcodes.firstOrNull;
+    if (barcode == null) return;
+    final code = barcode.rawValue;
     final now = DateTime.now();
     final repeatedFrame =
         code == lastCode &&
@@ -55,11 +57,17 @@ class _ScannerPageState extends State<ScannerPage> {
     if (repeatedFrame) return;
     final register = widget.register;
     if (!register.canSell) return;
+    if (code == null || code.trim().isEmpty) {
+      unawaited(playScanFeedback(error: true));
+      showTopNotice(context, context.tr('No se pudo leer el código.'));
+      return;
+    }
     final snapshot = register.catalog!;
     final order = register.activeOrder;
     var label = context
         .tr('Código sin producto: {code}')
         .replaceFirst('{code}', code);
+    var failed = true;
     editing = true;
     try {
       final product = await register
@@ -89,6 +97,7 @@ class _ScannerPageState extends State<ScannerPage> {
           unawaited(playScanFeedback());
           label = '$label ×${register.cart[id]}';
         }
+        failed = false;
       }
     } on FormatException {
       if (!mounted) return;
@@ -107,19 +116,24 @@ class _ScannerPageState extends State<ScannerPage> {
       lastSeen = DateTime.now();
     }
     if (mounted && ModalRoute.of(context)?.isCurrent == true) {
+      if (failed) unawaited(playScanFeedback(error: true));
       showTopNotice(context, label);
     }
   }
 
-  Future<void> playScanFeedback() async {
+  Future<void> playScanFeedback({bool error = false}) async {
     try {
       await const MethodChannel(
         'flupos/device',
-      ).invokeMethod<void>('scanFeedback');
+      ).invokeMethod<void>('scanFeedback', {'error': error});
     } on MissingPluginException {
-      await HapticFeedback.mediumImpact();
+      await (error
+          ? HapticFeedback.heavyImpact()
+          : HapticFeedback.mediumImpact());
     } on PlatformException {
-      await HapticFeedback.mediumImpact();
+      await (error
+          ? HapticFeedback.heavyImpact()
+          : HapticFeedback.mediumImpact());
     }
   }
 

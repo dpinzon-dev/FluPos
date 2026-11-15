@@ -164,6 +164,7 @@ const _translations = {
     'FluPos no puede aplicar la tarifa de este cliente.':
         'FluPos cannot apply this customer’s pricelist.',
     'Código sin producto: {code}': 'No product for barcode {code}',
+    'No se pudo leer el código.': 'Could not read the barcode.',
     'Conéctate a Odoo para buscar este código.':
         'Connect to Odoo to look up this barcode.',
     'Odoo tardó demasiado en buscar este código.':

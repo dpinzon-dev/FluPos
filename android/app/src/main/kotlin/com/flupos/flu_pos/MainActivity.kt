@@ -20,8 +20,9 @@ class MainActivity : FlutterActivity() {
     private var receiptView: WebView? = null
     private val bluetoothPrinter by lazy { BluetoothReceiptPrinter(this) }
     private var scanSound: SoundPool? = null
-    private var scanSample = 0
-    private var scanSoundReady = false
+    private var scanBeepSample = 0
+    private var scanErrorSample = 0
+    private val readyScanSamples = mutableSetOf<Int>()
 
     override fun configureFlutterEngine(flutterEngine: FlutterEngine) {
         super.configureFlutterEngine(flutterEngine)
@@ -58,8 +59,13 @@ class MainActivity : FlutterActivity() {
                         }
                     }
                     "scanFeedback" -> {
+                        val sample = if (call.argument<Boolean>("error") == true) {
+                            scanErrorSample
+                        } else {
+                            scanBeepSample
+                        }
                         vibrateForScan()
-                        if (scanSoundReady) scanSound?.play(scanSample, 1f, 1f, 0, 0, 1f)
+                        if (sample in readyScanSamples) scanSound?.play(sample, 1f, 1f, 0, 0, 1f)
                         result.success(null)
                     }
                     "print" -> {
@@ -110,10 +116,11 @@ class MainActivity : FlutterActivity() {
                 .build())
             .build()
         pool.setOnLoadCompleteListener { _, sample, status ->
-            if (scanSound === pool && sample == scanSample) scanSoundReady = status == 0
+            if (scanSound === pool && status == 0) readyScanSamples.add(sample)
         }
         scanSound = pool
-        scanSample = pool.load(this, R.raw.scan_beep, 1)
+        scanBeepSample = pool.load(this, R.raw.scan_beep, 1)
+        scanErrorSample = pool.load(this, R.raw.scan_error, 1)
     }
 
     override fun onRequestPermissionsResult(requestCode: Int, permissions: Array<out String>, grantResults: IntArray) {
@@ -124,6 +131,7 @@ class MainActivity : FlutterActivity() {
     override fun onDestroy() {
         scanSound?.release()
         scanSound = null
+        readyScanSamples.clear()
         bluetoothPrinter.close()
         receiptView?.destroy()
         super.onDestroy()

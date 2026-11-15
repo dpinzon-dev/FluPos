@@ -1327,6 +1327,16 @@ void main() {
       final printButton = find.text('Imprimir recibo');
       final newOrder = find.text('Nueva orden');
       final receipt = find.text('Ticket ticket-1');
+      final newOrderStyle = tester
+          .widget<FilledButton>(
+            find.widgetWithText(FilledButton, 'Nueva orden'),
+          )
+          .style!;
+      expect(
+        newOrderStyle.backgroundColor?.resolve({}),
+        const Color(0xFF2455A4),
+      );
+      expect(newOrderStyle.foregroundColor?.resolve({}), Colors.white);
       expect(heading, findsOneWidget);
       expect(received.hitTestable(), findsOneWidget);
       expect(

@@ -388,7 +388,11 @@ ${paragraphs(receiptHeading(context).skip(1).toList())}
       overflowSpacing: 4,
       children: [
         printButton,
-        FilledButton.tonalIcon(
+        FilledButton.icon(
+          style: FilledButton.styleFrom(
+            backgroundColor: const Color(0xFF2455A4),
+            foregroundColor: Colors.white,
+          ),
           onPressed: () {
             Navigator.pop(context);
             newOrder();

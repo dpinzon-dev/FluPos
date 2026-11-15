@@ -87,6 +87,27 @@ class OdooSignIn {
     'kwargs': kwargs,
   });
 
+  Future<String> _keyDuration(String wizard) async {
+    final Object? fields;
+    try {
+      fields = await _model(
+        wizard,
+        'fields_get',
+        [
+          ['duration'],
+        ],
+        {
+          'attributes': ['selection'],
+        },
+      );
+    } on OdooError {
+      // Keep sign-in working on servers that restrict field metadata.
+      return '1';
+    }
+    final duration = fields is Map ? fields['duration'] : null;
+    return preferredKeyDuration(duration is Map ? duration['selection'] : null);
+  }
+
   Future<Odoo> login(
     String database,
     String username,
@@ -117,9 +138,10 @@ class OdooSignIn {
     }
     try {
       const wizard = 'res.users.apikeys.description';
+      final duration = await _keyDuration(wizard);
       final id =
           await _model(wizard, 'create', [
-                {'name': 'FluPos Android', 'duration': '1'},
+                {'name': 'FluPos Android', 'duration': duration},
               ])
               as int;
       var action =
@@ -153,4 +175,20 @@ class OdooSignIn {
   }
 
   void close() => _http.close(force: true);
+}
+
+String preferredKeyDuration(Object? selection) {
+  var longest = 0;
+  if (selection is List) {
+    for (final option in selection) {
+      if (option is! List || option.isEmpty || option.first is! String) {
+        continue;
+      }
+      final days = int.tryParse(option.first as String);
+      if (days == 0) return '0';
+      if (days != null && days > longest) longest = days;
+    }
+  }
+  // The standard wizard always offers one day to internal users.
+  return longest > 0 ? longest.toString() : '1';
 }

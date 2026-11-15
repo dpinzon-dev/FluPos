@@ -22,7 +22,7 @@ Para distribuir FluPos en Android, compila en modo release con `flutter build ap
 ## Conectar una caja
 
 1. Introduce la dirección de Odoo y espera la consulta automática. Selecciona una de las bases que publique Odoo. En el entorno de pruebas se usaron `http://192.168.101.230:8069` y `LaBase`.
-2. Introduce el usuario y la contraseña de Odoo. FluPos crea una clave temporal de un día y la guarda con Android Keystore. La contraseña se usa en el inicio de sesión y no se guarda. Usa HTTPS para despliegues fuera de la red de pruebas.
+2. Introduce el usuario y la contraseña de Odoo. FluPos solicita una clave persistente si Odoo la ofrece para esa cuenta. En las demás cuentas elige la mayor duración que ofrezca Odoo y guarda la clave con Android Keystore. La contraseña se usa en el inicio de sesión y no se guarda. Usa HTTPS para despliegues fuera de la red de pruebas.
 3. Elige un punto de venta de la lista. Puedes consultar una caja cerrada en FluPos. Abre su sesión desde el Punto de venta de Odoo para cobrar.
 4. Usa **Opciones de caja → Cambiar caja o iniciar sesión** para elegir otra caja o renovar el acceso con las mismas credenciales. Para cambiar de caja, sincroniza los pedidos pendientes y vacía el carrito. Cada caja conserva su propio historial.
 

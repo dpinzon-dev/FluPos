@@ -2,6 +2,7 @@ import 'package:flutter/material.dart';
 import 'package:flu_pos/application/register.dart';
 import 'package:flu_pos/domain/pos.dart';
 import 'package:flu_pos/presentation/app_language.dart';
+import 'package:flu_pos/presentation/settings/register_check_setting.dart';
 import 'package:flu_pos/presentation/settings/printer_settings.dart';
 
 class SettingsPage extends StatelessWidget {
@@ -137,6 +138,7 @@ class SettingsPage extends StatelessWidget {
             title: Text(context.tr('Moneda de la caja')),
             subtitle: Text(register.catalog!.currency),
           ),
+          const RegisterCheckSetting(),
           SwitchListTile(
             title: Text(context.tr('Mostrar símbolo de moneda')),
             subtitle: Text(register.money(1000)),

@@ -46,7 +46,7 @@ Instala el módulo [FluPos Session Guard](../flu_pos_session_guard/__manifest__.
 
 Cada venta conserva los precios e impuestos usados en el cobro. Si la caja cierra y Odoo confirma que el pedido nunca llegó, FluPos lo conserva como **Sin sincronizar · Solo local** y lo excluye de futuros reintentos. Antes de cerrar una caja, verifica que el teléfono indique cero pedidos pendientes. Durante una desconexión, FluPos usa el último estado de caja conocido.
 
-Desde las 8:00 a. m. de Colombia, Android puede comprobar en segundo plano si Odoo abrió una nueva sesión para el punto de venta configurado. La comprobación se repite cuando Android permite ejecutar la tarea con red, y FluPos verifica la sesión también al abrir o volver a la app. La apertura de caja se hace en Odoo y los pedidos conservan la sesión en que se vendieron.
+En **Configuración → Hora de consulta de caja**, elige desde cuándo Android debe comprobar en segundo plano si Odoo abrió una nueva sesión. La hora inicial es 8:00 a. m. de Colombia. Android puede demorar la comprobación según la conexión y la batería. FluPos verifica la sesión también al abrir o volver a la app. La apertura de caja se hace en Odoo y los pedidos conservan la sesión en que se vendieron.
 
 El alcance probado es una caja activa a la vez, venta por unidades, una tarifa predeterminada en la moneda de la caja e impuestos porcentuales simples. Los productos con lotes, series, combos o impuestos compuestos quedan deshabilitados. Los clientes con otra tarifa o posición fiscal quedan deshabilitados. En **Pedidos de Odoo → Reembolsar en efectivo** puedes seleccionar las cantidades por producto de una venta en efectivo. Las devoluciones de pedidos facturados, con pagos digitales o mixtos se gestionan en Odoo.
 

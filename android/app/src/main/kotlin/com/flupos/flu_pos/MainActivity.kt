@@ -24,6 +24,15 @@ class MainActivity : FlutterActivity() {
         MethodChannel(flutterEngine.dartExecutor.binaryMessenger, "flupos/device")
             .setMethodCallHandler { call, result ->
                 when (call.method) {
+                    "registerCheckTime" -> result.success(RegisterCheckJob.checkTime(this))
+                    "setRegisterCheckTime" -> {
+                        val minutes = call.argument<Int>("minutes")
+                        if (minutes != null && RegisterCheckJob.setCheckTime(this, minutes)) {
+                            result.success(null)
+                        } else {
+                            result.error("register_check_time", null, null)
+                        }
+                    }
                     "pairedPrinters" -> bluetoothPrinter.paired(result)
                     "printDirect" -> bluetoothPrinter.print(
                         call.argument<String>("address").orEmpty(),

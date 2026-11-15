@@ -10,6 +10,12 @@ extension AppLanguage on BuildContext {
 
 const _translations = {
   'en': {
+    'Hora de consulta de caja': 'Register check time',
+    'Hora de Colombia': 'Colombia time',
+    'No se pudo leer la hora de consulta. Toca para reintentar.':
+        'Could not read the register check time. Tap to retry.',
+    'No se pudo guardar la hora de consulta.':
+        'Could not save the register check time.',
     'Cerrar sesión': 'Sign out',
     'Los pedidos y carritos locales estarán disponibles cuando vuelvas a conectar esta cuenta y caja.':
         'Local orders and carts will be available when you reconnect this account and register.',

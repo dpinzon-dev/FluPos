@@ -577,71 +577,89 @@ class _SalePageState extends State<SalePage> {
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
-          TextField(
-            controller: searchController,
-            onChanged: (value) => setState(() => search = value),
-            decoration: InputDecoration(
-              labelText: context.tr('Buscar por nombre, referencia o código'),
-              prefixIcon: const Icon(Icons.search),
-            ),
-          ),
-          const SizedBox(height: 8),
-          SingleChildScrollView(
-            scrollDirection: Axis.horizontal,
-            child: Row(
-              children: [
-                scannerButton(),
-                categoryChip(
-                  context.tr('Todos'),
-                  null,
-                  active: selected == null,
-                ),
-                for (final row in navigation.children(null))
-                  categoryChip(
-                    row['name'] as String,
-                    row['id'] as int,
-                    color: row['color'] as int?,
-                    active: path.firstOrNull == row['id'],
-                  ),
-              ],
-            ),
-          ),
-          if (subcategories.isNotEmpty)
-            SingleChildScrollView(
-              key: ValueKey(path.first),
-              scrollDirection: Axis.horizontal,
-              child: Row(
-                children: [
-                  for (final row in subcategories)
-                    categoryChip(
-                      row['name'] as String,
-                      row['id'] as int,
-                      color: row['color'] as int?,
-                      active: path.skip(1).contains(row['id']),
-                      parent: relation(row['parent_id']),
+          Row(
+            children: [
+              if (register.leftHanded) scannerButton(),
+              Expanded(
+                child: TextField(
+                  controller: searchController,
+                  onChanged: (value) => setState(() => search = value),
+                  decoration: InputDecoration(
+                    labelText: context.tr(
+                      'Buscar por nombre, referencia o código',
                     ),
-                ],
+                    prefixIcon: const Icon(Icons.search),
+                  ),
+                ),
               ),
-            ),
+              if (!register.leftHanded) scannerButton(),
+            ],
+          ),
           const SizedBox(height: 8),
           Expanded(
-            child: available.isEmpty
-                ? Center(
-                    child: Text(
-                      context.tr('No hay productos para esta búsqueda.'),
+            child: LayoutBuilder(
+              builder: (context, constraints) {
+                const spacing = 8.0;
+                final width = constraints.maxWidth;
+                final columns = (width / 220).ceil().clamp(1, 20);
+                final tileWidth = (width - spacing * (columns - 1)) / columns;
+                return CustomScrollView(
+                  semanticChildCount: available.length,
+                  slivers: [
+                    SliverToBoxAdapter(
+                      child: Column(
+                        crossAxisAlignment: CrossAxisAlignment.start,
+                        children: [
+                          Wrap(
+                            spacing: 8,
+                            runSpacing: 2,
+                            children: [
+                              categoryChip(
+                                context.tr('Todos'),
+                                null,
+                                active: selected == null,
+                              ),
+                              for (final row in navigation.children(null))
+                                categoryChip(
+                                  row['name'] as String,
+                                  row['id'] as int,
+                                  color: row['color'] as int?,
+                                  active: path.firstOrNull == row['id'],
+                                ),
+                            ],
+                          ),
+                          if (subcategories.isNotEmpty) ...[
+                            const SizedBox(height: 4),
+                            Wrap(
+                              spacing: 8,
+                              runSpacing: 2,
+                              children: [
+                                for (final row in subcategories)
+                                  categoryChip(
+                                    row['name'] as String,
+                                    row['id'] as int,
+                                    color: row['color'] as int?,
+                                    active: path.skip(1).contains(row['id']),
+                                    parent: relation(row['parent_id']),
+                                  ),
+                              ],
+                            ),
+                          ],
+                          const SizedBox(height: 8),
+                        ],
+                      ),
                     ),
-                  )
-                : LayoutBuilder(
-                    builder: (context, constraints) {
-                      const spacing = 8.0;
-                      final columns = (constraints.maxWidth / 220).ceil().clamp(
-                        1,
-                        20,
-                      );
-                      final tileWidth =
-                          (constraints.maxWidth - spacing * (columns - 1)) /
-                          columns;
-                      return GridView.builder(
+                    if (available.isEmpty)
+                      SliverFillRemaining(
+                        hasScrollBody: false,
+                        child: Center(
+                          child: Text(
+                            context.tr('No hay productos para esta búsqueda.'),
+                          ),
+                        ),
+                      )
+                    else
+                      SliverGrid.builder(
                         gridDelegate: SliverGridDelegateWithFixedCrossAxisCount(
                           crossAxisCount: columns,
                           mainAxisExtent:
@@ -651,57 +669,13 @@ class _SalePageState extends State<SalePage> {
                           crossAxisSpacing: spacing,
                         ),
                         itemCount: available.length,
-                        itemBuilder: (context, index) {
-                          final p = available[index];
-                          final id = p['id'] as int;
-                          final count =
-                              (register.cart[id] ?? 0) +
-                              register.quickItems
-                                  .where((item) => item.productId == id)
-                                  .fold<int>(
-                                    0,
-                                    (total, item) => total + item.quantity,
-                                  );
-                          String? price;
-                          if (p['unsupported'] == false) {
-                            try {
-                              final quote = catalog.quote({
-                                id: 1,
-                              }, DateTime.now());
-                              if (quote.total >= 0) {
-                                price = register.money(quote.total);
-                              }
-                            } on FormatException {
-                              // Incompatible rules remain visible in the catalogue.
-                            }
-                          }
-                          final stock = p['qty_available'];
-                          return ProductTile(
-                            name: p['display_name'] as String,
-                            image: p['image_128'],
-                            price: price,
-                            stock: stock is num
-                                ? catalog.formatInput(
-                                    stock.toString().replaceFirst(
-                                      RegExp(r'\.0$'),
-                                      '',
-                                    ),
-                                  )
-                                : null,
-                            cartQuantity: count == 0
-                                ? null
-                                : '×${quantityLabel(count)}',
-                            weighted: p['to_weight'] == true,
-                            onTap: price == null
-                                ? null
-                                : () => p['to_weight'] == true
-                                      ? editWeight(p, adding: true)
-                                      : register.quantity(id, 1),
-                          );
-                        },
-                      );
-                    },
-                  ),
+                        itemBuilder: (context, index) =>
+                            productTile(available[index]),
+                      ),
+                  ],
+                );
+              },
+            ),
           ),
           if (!register.activeOrder.isEmpty)
             Padding(
@@ -720,26 +694,58 @@ class _SalePageState extends State<SalePage> {
     );
   }
 
+  Widget productTile(PosRecord product) {
+    final id = product['id'] as int;
+    final count =
+        (register.cart[id] ?? 0) +
+        register.quickItems
+            .where((item) => item.productId == id)
+            .fold<int>(0, (total, item) => total + item.quantity);
+    String? price;
+    if (product['unsupported'] == false) {
+      try {
+        final quote = catalog.quote({id: 1}, DateTime.now());
+        if (quote.total >= 0) price = register.money(quote.total);
+      } on FormatException {
+        // Incompatible rules remain visible in the catalogue.
+      }
+    }
+    final stock = product['qty_available'];
+    return ProductTile(
+      name: product['display_name'] as String,
+      image: product['image_128'],
+      price: price,
+      stock: stock is num
+          ? catalog.formatInput(
+              stock.toString().replaceFirst(RegExp(r'\.0$'), ''),
+            )
+          : null,
+      cartQuantity: count == 0 ? null : '×${quantityLabel(count)}',
+      weighted: product['to_weight'] == true,
+      onTap: price == null
+          ? null
+          : () => product['to_weight'] == true
+                ? editWeight(product, adding: true)
+                : register.quantity(id, 1),
+    );
+  }
+
   Widget categoryChip(
     String name,
     int? id, {
     int? color,
     required bool active,
     int? parent,
-  }) => Padding(
-    padding: const EdgeInsets.only(right: 8),
-    child: ChoiceChip(
-      label: Text(name),
-      backgroundColor: categoryColor(color, Theme.of(context).brightness),
-      selectedColor: categoryColor(
-        color,
-        Theme.of(context).brightness,
-        selected: true,
-      ),
-      selected: active,
-      onSelected: (selected) =>
-          setState(() => category = selected ? id : parent),
+  }) => ChoiceChip(
+    label: Text(name),
+    backgroundColor: categoryColor(color, Theme.of(context).brightness),
+    selectedColor: categoryColor(
+      color,
+      Theme.of(context).brightness,
+      selected: true,
     ),
+    selected: active,
+    onSelected: (selected) => setState(() => category = selected ? id : parent),
   );
 
   Widget linePrices(PosRecord line, PosRecord product) {

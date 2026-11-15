@@ -11,6 +11,7 @@ import 'package:flu_pos/domain/catalog_navigation.dart';
 import 'package:flu_pos/presentation/catalog/product_tile_assets.dart';
 import 'package:flu_pos/presentation/checkout/quick_add_sheet.dart';
 import 'package:flu_pos/presentation/orders/refund_page.dart';
+import 'package:flu_pos/presentation/sale_page.dart';
 import 'package:flu_pos/presentation/settings/printer_settings.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_localizations/flutter_localizations.dart';
@@ -162,6 +163,83 @@ class BarcodeOdoo extends Odoo {
 }
 
 void main() {
+  testWidgets(
+    'las categorías se ajustan al ancho y se desplazan con el catálogo',
+    (tester) async {
+      await tester.binding.setSurfaceSize(const Size(360, 700));
+      addTearDown(() => tester.binding.setSurfaceSize(null));
+      final register = Register()
+        ..catalog = Catalog({
+          ...fixture.data,
+          'name': 'Caja de prueba',
+          'categories': [
+            for (var id = 1; id <= 8; id++)
+              {'id': id, 'name': 'Categoría $id', 'parent_id': false},
+            {
+              'id': 10,
+              'name': 'Subcategoría',
+              'parent_id': [1, 'Categoría 1'],
+            },
+          ],
+          'products': [
+            for (var id = 1; id <= 24; id++)
+              {
+                'id': 100 + id,
+                'display_name': 'Producto $id',
+                'pos_categ_ids': [if (id == 24) 2 else 10],
+                'lst_price': 1000,
+                'unsupported': false,
+              },
+          ],
+        });
+      addTearDown(register.dispose);
+      await tester.pumpWidget(
+        MaterialApp(
+          locale: const Locale('es'),
+          supportedLocales: const [Locale('es')],
+          localizationsDelegates: GlobalMaterialLocalizations.delegates,
+          home: SalePage(register: register),
+        ),
+      );
+      final scroll = find.byType(CustomScrollView);
+      final first = find.widgetWithText(ChoiceChip, 'Categoría 1');
+      final last = find.widgetWithText(ChoiceChip, 'Categoría 8');
+      final child = find.widgetWithText(ChoiceChip, 'Subcategoría');
+      final all = find.widgetWithText(ChoiceChip, 'Todos');
+
+      expect(last.hitTestable(), findsOneWidget);
+      expect(
+        tester.getTopLeft(last).dy,
+        greaterThan(tester.getTopLeft(first).dy),
+      );
+      expect(child, findsNothing);
+      await tester.tap(first);
+      await tester.pumpAndSettle();
+      expect(child.hitTestable(), findsOneWidget);
+      expect(
+        tester.getTopLeft(child).dy,
+        greaterThan(tester.getBottomLeft(last).dy),
+      );
+      expect(tester.widget<ChoiceChip>(first).selected, isTrue);
+      await tester.tap(first);
+      await tester.pumpAndSettle();
+      expect(child, findsNothing);
+      expect(tester.widget<ChoiceChip>(all).selected, isTrue);
+
+      await tester.drag(scroll, const Offset(0, -500));
+      await tester.pumpAndSettle();
+      expect(first.hitTestable(), findsNothing);
+      expect(last.hitTestable(), findsNothing);
+      expect(find.byType(ProductTile).hitTestable(), findsWidgets);
+      expect(find.byTooltip('Escanear código').hitTestable(), findsOneWidget);
+
+      await tester.drag(scroll, const Offset(0, 800));
+      await tester.pumpAndSettle();
+      expect(first.hitTestable(), findsOneWidget);
+      expect(last.hitTestable(), findsOneWidget);
+    },
+  );
+
   test(
     'el escaneo busca por código exacto fuera del catálogo visible',
     () async {

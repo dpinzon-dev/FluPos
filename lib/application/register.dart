@@ -114,6 +114,7 @@ class Register extends ChangeNotifier {
     }
     await _loadHistory();
     await _loadActiveOrders();
+    unawaited(sync());
     _startCatalogListener();
   }
 
@@ -901,12 +902,19 @@ class Register extends ChangeNotifier {
           fresh = await odoo.refreshStock(fresh ?? catalog!, stock);
         }
       }
-      if (fresh != null || catalogEvent != null) {
+      final timeFormat =
+          fresh == null &&
+              checkSession &&
+              catalog!.data['receipt_time_format'] == null
+          ? await odoo.receiptTimeFormat()
+          : null;
+      if (fresh != null || catalogEvent != null || timeFormat != null) {
         final data = (fresh ?? catalog!).data;
         await _cache(
           profile!,
           Catalog({
             ...data,
+            'receipt_time_format': ?timeFormat,
             if (catalog!.session == data['session'] && sessionClosed)
               'session_closed': true,
             if (catalogEvent != null) 'catalog_cursor': catalogEvent['cursor'],

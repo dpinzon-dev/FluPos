@@ -226,7 +226,23 @@ class _ReceiptPageState extends State<ReceiptPage> {
     final date = DateTime.tryParse("${order['date_order']}Z")?.toLocal();
     if (date == null) return order['date_order'] as String;
     final locale = MaterialLocalizations.of(context);
-    return '${locale.formatShortDate(date)} ${locale.formatTimeOfDay(TimeOfDay.fromDateTime(date))}';
+    final time = TimeOfDay.fromDateTime(date);
+    final format = catalog.data['receipt_time_format'];
+    final String hour;
+    if (format is String && (format.contains('%I') || format.contains('%p'))) {
+      final minute = date.minute.toString().padLeft(2, '0');
+      final period = date.hour < 12
+          ? locale.anteMeridiemAbbreviation
+          : locale.postMeridiemAbbreviation;
+      hour =
+          '${time.hourOfPeriod == 0 ? 12 : time.hourOfPeriod}:$minute $period';
+    } else {
+      hour = locale.formatTimeOfDay(
+        time,
+        alwaysUse24HourFormat: format is String && format.contains('%H'),
+      );
+    }
+    return '${locale.formatShortDate(date)} $hour';
   }
 
   String get companyName =>

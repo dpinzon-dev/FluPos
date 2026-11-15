@@ -5,9 +5,10 @@ import 'package:flu_pos/domain/pos.dart';
 String registerScope(PosRecord profile) =>
     jsonEncode([profile['url'], profile['db'], profile['uid']]);
 
-Future<Database> openRegisterDatabase() async {
+Future<Database> openRegisterDatabase({bool singleInstance = true}) async {
   return openDatabase(
     '${await getDatabasesPath()}/flupos.db',
+    singleInstance: singleInstance,
     version: 9,
     onCreate: (db, _) async {
       await db.execute(

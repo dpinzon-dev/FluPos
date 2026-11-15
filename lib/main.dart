@@ -1,7 +1,10 @@
+import 'dart:async';
+
 import 'package:flutter/material.dart';
 import 'package:flutter_localizations/flutter_localizations.dart';
 import 'package:flu_pos/presentation/app_language.dart';
 import 'package:flu_pos/application/register.dart';
+import 'package:flu_pos/application/background_register.dart';
 import 'package:flu_pos/presentation/connection/connection_page.dart';
 import 'package:flu_pos/presentation/sale_page.dart';
 
@@ -10,20 +13,50 @@ void main() {
   runApp(const FluPos());
 }
 
+@pragma('vm:entry-point')
+Future<void> checkRegisterInBackground() async {
+  WidgetsFlutterBinding.ensureInitialized();
+  try {
+    await refreshBackgroundRegister();
+  } on Exception {
+    // The next scheduled run or foreground sync will check again.
+  } finally {
+    await backgroundRegisterChannel.invokeMethod<void>('finished');
+  }
+}
+
 class FluPos extends StatefulWidget {
   const FluPos({super.key});
   @override
   State<FluPos> createState() => _FluPosState();
 }
 
-class _FluPosState extends State<FluPos> {
+class _FluPosState extends State<FluPos> with WidgetsBindingObserver {
   static const wine = Color(0xFF682F4D);
 
   final register = Register();
   late final Future<void> ready = register.open();
 
   @override
+  void initState() {
+    super.initState();
+    WidgetsBinding.instance.addObserver(this);
+  }
+
+  @override
+  void didChangeAppLifecycleState(AppLifecycleState state) {
+    if (state == AppLifecycleState.resumed) {
+      unawaited(
+        ready.then<void>((_) async {
+          if (mounted) await register.sync();
+        }, onError: (Object _) {}),
+      );
+    }
+  }
+
+  @override
   void dispose() {
+    WidgetsBinding.instance.removeObserver(this);
     register.dispose();
     super.dispose();
   }

@@ -686,6 +686,31 @@ void main() {
     },
   );
 
+  testWidgets('la hora del recibo respeta el formato de Odoo', (tester) async {
+    for (final (format, expected) in [
+      ('%I:%M:%S %p', '1:05 PM'),
+      ('%H:%M:%S', '13:05'),
+    ]) {
+      await tester.pumpWidget(
+        MaterialApp(
+          home: ReceiptPage(
+            catalog: Catalog({
+              ...fixture.data,
+              'name': 'Caja',
+              'receipt_time_format': format,
+            }),
+            order: {
+              'uuid': 'format-test',
+              'date_order': odooDate(DateTime(2026, 11, 12, 13, 5)),
+              'lines': [],
+            },
+          ),
+        ),
+      );
+      expect(find.textContaining(expected), findsOneWidget);
+    }
+  });
+
   test('el estado del reembolso pertenece al pedido original', () {
     final register = Register()..refundingOrderId = 24;
     addTearDown(register.dispose);

@@ -132,9 +132,26 @@ class Odoo {
     }
   }
 
-  Future<int> identity() async {
-    final result = await call('res.users', 'context_get', {}) as PosRecord;
-    return result['uid'] as int;
+  Future<PosRecord> userContext() async =>
+      await call('res.users', 'context_get', {}) as PosRecord;
+
+  Future<int> identity() async => (await userContext())['uid'] as int;
+
+  Future<String?> receiptTimeFormat({String? language}) async {
+    try {
+      final lang = language ?? (await userContext())['lang'];
+      if (lang is! String) return null;
+      final formats = await search(
+        'res.lang',
+        ['time_format'],
+        domain: [
+          ['code', '=', lang],
+        ],
+      );
+      return formats.singleOrNull?['time_format'] as String?;
+    } on OdooError {
+      return null;
+    }
   }
 
   Future<List<PosRecord>> search(
@@ -752,8 +769,13 @@ class Odoo {
     final productRows = rows(results[2]);
     PosRecord companyInfo = {};
     Object? cashier;
+    String? receiptTimeFormat;
     try {
-      cashier = (await read('res.users', await identity(), ['name']))['name'];
+      final user = await userContext();
+      receiptTimeFormat = await this.receiptTimeFormat(
+        language: user['lang'] as String?,
+      );
+      cashier = (await read('res.users', user['uid'] as int, ['name']))['name'];
     } on OdooError {
       // Odoo can still return the cashier on the synchronized order.
     }
@@ -814,6 +836,7 @@ class Odoo {
               true,
       'receipt_company': companyInfo,
       'receipt_cashier': cashier,
+      'receipt_time_format': ?receiptTimeFormat,
       'receipt_header': config['receipt_header'],
       'catalog_order_version': 1,
       'receipt_footer': config['receipt_footer'],

@@ -20,6 +20,7 @@ class MainActivity : FlutterActivity() {
 
     override fun configureFlutterEngine(flutterEngine: FlutterEngine) {
         super.configureFlutterEngine(flutterEngine)
+        RegisterCheckJob.schedule(this)
         MethodChannel(flutterEngine.dartExecutor.binaryMessenger, "flupos/device")
             .setMethodCallHandler { call, result ->
                 when (call.method) {

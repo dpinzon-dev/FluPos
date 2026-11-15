@@ -54,9 +54,6 @@ class _QuickAddSheetState extends State<QuickAddSheet> {
     );
     final quantity = int.tryParse(quantityDigits) ?? 0;
     final item = QuickSaleLine(widget.product['id'] as int, price, quantity);
-    final total = price > 0 && quantity > 0
-        ? catalog.quote({}, DateTime.now(), quickItems: [item]).total
-        : 0.0;
     final theme = Theme.of(context);
     final keypad = Expanded(
       child: NumericKeypad(
@@ -109,8 +106,9 @@ class _QuickAddSheetState extends State<QuickAddSheet> {
               style: Theme.of(context).textTheme.titleLarge,
             ),
             PayableTotal(
-              label: context.tr('Total a pagar'),
-              amount: catalog.money(total, symbol: widget.symbol),
+              label: context.tr('Precio × cantidad'),
+              amount:
+                  '${catalog.money(price, symbol: widget.symbol)} × $quantity',
             ),
             const SizedBox(height: 8),
             Row(

@@ -374,6 +374,32 @@ ${paragraphs(receiptHeading(context).skip(1).toList())}
     for (final line in receiptFooter(context))
       {'text': line, 'center': true, 'size': 'small'},
   ];
+  Widget receiptActions(BuildContext context) {
+    final printButton = FilledButton.icon(
+      onPressed: printing ? null : () => printReceipt(context),
+      icon: const Icon(Icons.print_outlined),
+      label: Text(context.tr('Imprimir recibo')),
+    );
+    final newOrder = onNewOrder;
+    if (newOrder == null) return printButton;
+    return OverflowBar(
+      alignment: MainAxisAlignment.center,
+      spacing: 8,
+      overflowSpacing: 4,
+      children: [
+        printButton,
+        FilledButton.tonalIcon(
+          onPressed: () {
+            Navigator.pop(context);
+            newOrder();
+          },
+          icon: const Icon(Icons.add_shopping_cart_outlined),
+          label: Text(context.tr('Nueva orden')),
+        ),
+      ],
+    );
+  }
+
   @override
   Widget build(BuildContext context) => Scaffold(
     appBar: AppBar(
@@ -382,18 +408,32 @@ ${paragraphs(receiptHeading(context).skip(1).toList())}
     body: ListView(
       padding: const EdgeInsets.all(20),
       children: [
-        if (confirmation) const Icon(Icons.check_circle_outline, size: 64),
-        if (confirmation)
+        if (confirmation) ...[
+          const Icon(Icons.check_circle_outline, size: 64),
           Text(
             context.tr('Venta guardada'),
             textAlign: TextAlign.center,
             style: Theme.of(context).textTheme.headlineSmall,
           ),
-        if (confirmation && (cashPayment || number(order['amount_return']) > 0))
-          Padding(
-            padding: const EdgeInsets.only(top: 16),
-            child: _ChangeBanner(amount: money(number(order['amount_return']))),
+          const SizedBox(height: 4),
+          Text(
+            '${context.tr(cashPayment ? 'Efectivo recibido' : 'Recibido')}: '
+            '${money(number(order['amount_paid']) + number(order['amount_return']))}',
+            textAlign: TextAlign.center,
+            style: Theme.of(context).textTheme.bodyMedium?.copyWith(
+              color: Theme.of(context).colorScheme.onSurfaceVariant,
+            ),
           ),
+          if (cashPayment || number(order['amount_return']) > 0)
+            Padding(
+              padding: const EdgeInsets.only(top: 16),
+              child: _ChangeBanner(
+                amount: money(number(order['amount_return'])),
+              ),
+            ),
+          const SizedBox(height: 12),
+          receiptActions(context),
+        ],
         const SizedBox(height: 16),
         Card(
           child: Padding(
@@ -462,21 +502,10 @@ ${paragraphs(receiptHeading(context).skip(1).toList())}
             ),
           ),
         ),
-        const SizedBox(height: 16),
-        FilledButton.icon(
-          onPressed: printing ? null : () => printReceipt(context),
-          icon: const Icon(Icons.print_outlined),
-          label: Text(context.tr('Imprimir recibo')),
-        ),
-        if (onNewOrder != null)
-          FilledButton.tonalIcon(
-            onPressed: () {
-              Navigator.pop(context);
-              onNewOrder!();
-            },
-            icon: const Icon(Icons.add_shopping_cart_outlined),
-            label: Text(context.tr('Nueva orden')),
-          ),
+        if (!confirmation) ...[
+          const SizedBox(height: 16),
+          receiptActions(context),
+        ],
       ],
     ),
   );

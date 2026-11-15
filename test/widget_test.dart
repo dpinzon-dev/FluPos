@@ -722,12 +722,18 @@ void main() {
     await tester.pumpAndSettle();
     expect(line, isNull);
     await tester.tap(find.text('6'));
-    await tester.tap(find.text('00'));
+    await tester.tap(find.text('000'));
+    await tester.tap(find.byTooltip('Cantidad'));
     await tester.pumpAndSettle();
+    await tester.tap(find.text('2'));
+    await tester.pumpAndSettle();
+    expect(find.text('COP 6.000 × 2'), findsOneWidget);
+    expect(find.text('COP 14.280'), findsNothing);
     await tester.tap(find.byTooltip('Agregar al carrito'));
     await tester.pumpAndSettle();
-    expect(line?.price, 600);
-    expect(line?.quantity, 1);
+    expect(line?.price, 6000);
+    expect(line?.quantity, 2);
+    expect(fixture.quote({}, time, quickItems: [line!]).total, 14280);
   });
 
   final original = {
@@ -1113,41 +1119,65 @@ void main() {
     expect(payment['uuid'], 'test-3');
   });
 
-  testWidgets('la confirmación de efectivo destaca el cambio sobre el recibo', (
-    tester,
-  ) async {
-    await tester.pumpWidget(
-      MaterialApp(
-        locale: const Locale('es'),
-        supportedLocales: const [Locale('es')],
-        localizationsDelegates: GlobalMaterialLocalizations.delegates,
-        home: ReceiptPage(
-          catalog: Catalog({...fixture.data, 'name': 'Caja de prueba'}),
-          order: {
-            'uuid': 'ticket-1',
-            'date_order': '2026-11-12 12:00:00',
-            'amount_paid': 2400,
-            'amount_total': 2400,
-            'amount_return': 600,
-            'lines': [],
-          },
-          confirmation: true,
-          cashPayment: true,
+  testWidgets(
+    'la confirmación muestra el pago y deja las acciones a la vista',
+    (tester) async {
+      await tester.binding.setSurfaceSize(const Size(360, 640));
+      addTearDown(() => tester.binding.setSurfaceSize(null));
+      await tester.pumpWidget(
+        MaterialApp(
+          locale: const Locale('es'),
+          supportedLocales: const [Locale('es')],
+          localizationsDelegates: GlobalMaterialLocalizations.delegates,
+          home: ReceiptPage(
+            catalog: Catalog({...fixture.data, 'name': 'Caja de prueba'}),
+            order: {
+              'uuid': 'ticket-1',
+              'date_order': '2026-11-12 12:00:00',
+              'amount_paid': 2400,
+              'amount_total': 2400,
+              'amount_return': 600,
+              'lines': [],
+            },
+            confirmation: true,
+            cashPayment: true,
+            onNewOrder: () {},
+          ),
         ),
-      ),
-    );
-    final heading = find.text('Cambio a entregar');
-    final amount = find.text('COP 600').first;
-    expect(heading, findsOneWidget);
-    expect(
-      tester.getTopLeft(amount).dy,
-      lessThan(tester.getTopLeft(find.text('Ticket ticket-1')).dy),
-    );
-    expect(
-      tester.widget<Text>(amount).style!.fontSize,
-      greaterThanOrEqualTo(40),
-    );
-  });
+      );
+      final heading = find.text('Cambio a entregar');
+      final received = find.text('Efectivo recibido: COP 3.000');
+      final amount = find.text('COP 600').first;
+      final printButton = find.text('Imprimir recibo');
+      final newOrder = find.text('Nueva orden');
+      final receipt = find.text('Ticket ticket-1');
+      expect(heading, findsOneWidget);
+      expect(received.hitTestable(), findsOneWidget);
+      expect(
+        tester.getTopLeft(received).dy,
+        greaterThan(tester.getBottomLeft(find.text('Venta guardada')).dy),
+      );
+      expect(
+        tester.getBottomLeft(received).dy,
+        lessThan(tester.getTopLeft(heading).dy),
+      );
+      for (final action in [printButton, newOrder]) {
+        expect(action.hitTestable(), findsOneWidget);
+        expect(
+          tester.getTopLeft(action).dy,
+          greaterThan(tester.getBottomLeft(amount).dy),
+        );
+        expect(
+          tester.getBottomLeft(action).dy,
+          lessThan(tester.getTopLeft(receipt).dy),
+        );
+      }
+      expect(
+        tester.widget<Text>(amount).style!.fontSize,
+        greaterThanOrEqualTo(40),
+      );
+    },
+  );
 
   testWidgets('el selector de pago recalcula el importe antes de confirmar', (
     tester,

@@ -65,7 +65,12 @@ class Register extends ChangeNotifier {
 
   Quote quote(Catalog snapshot, DateTime time) => snapshot
       .withScannedProducts(activeOrder.scannedProducts.values)
-      .quote(cart, time, quickItems: quickItems);
+      .quote(
+        cart,
+        time,
+        quickItems: quickItems,
+        manualPrices: activeOrder.manualPrices,
+      );
 
   Catalog get saleCatalog =>
       catalog!.withScannedProducts(activeOrder.scannedProducts.values);
@@ -87,9 +92,13 @@ class Register extends ChangeNotifier {
     if (saving || !canSell) return false;
     final id = product['id'] as int;
     final quantity = (cart[id] ?? 0) + (weight ?? 1);
-    saleCatalog.withScannedProducts([product]).quote({
-      id: quantity,
-    }, DateTime.now());
+    saleCatalog
+        .withScannedProducts([product])
+        .quote(
+          {id: quantity},
+          DateTime.now(),
+          manualPrices: activeOrder.manualPrices,
+        );
     if (!catalog!.products.any((row) => row['id'] == id)) {
       activeOrder.scannedProducts[id] = product;
     }
@@ -609,6 +618,7 @@ class Register extends ChangeNotifier {
     if (saving) return;
     cart.remove(id);
     activeOrder.scannedProducts.remove(id);
+    activeOrder.manualPrices.remove(id);
     _ordersChanged();
   }
 
@@ -671,6 +681,76 @@ class Register extends ChangeNotifier {
     _ordersChanged();
   }
 
+  Future<void> verifyPricePermission(
+    Catalog snapshot, {
+    bool allowOffline = false,
+  }) async {
+    final odoo = _odoo;
+    bool? allowed;
+    if (odoo != null) {
+      try {
+        allowed = await odoo
+            .canChangePrices(snapshot.config, snapshot.company)
+            .timeout(Duration(milliseconds: allowOffline ? 650 : 3000));
+      } on SocketException {
+        // A previously authorized order can still be queued offline.
+      } on TimeoutException {
+        // The server verifies the manual price again when the order syncs.
+      }
+    }
+    if (allowed == null) {
+      if (allowOffline && canSetPrice) return;
+      throw const OdooError(
+        'Conéctate a Odoo para verificar el permiso de cambiar precios.',
+      );
+    }
+    final current = catalog;
+    if (identical(odoo, _odoo) &&
+        current?.config == snapshot.config &&
+        current?.session == snapshot.session &&
+        current!.data['can_set_price'] != allowed) {
+      current.data['can_set_price'] = allowed;
+      notifyListeners();
+    }
+    if (!allowed) {
+      throw const OdooError(
+        'Tu usuario de Odoo no tiene permiso para cambiar precios.',
+      );
+    }
+  }
+
+  Future<void> changeCartPrice(
+    Catalog snapshot,
+    ActiveOrder draft,
+    int productId,
+    double displayedPrice, {
+    QuickSaleLine? quickItem,
+  }) async {
+    if (!displayedPrice.isFinite || displayedPrice < 0) return;
+    await verifyPricePermission(snapshot);
+    if (saving ||
+        !canSell ||
+        catalog?.config != snapshot.config ||
+        catalog?.session != snapshot.session ||
+        !identical(draft, activeOrder)) {
+      return;
+    }
+    final product = saleCatalog.products
+        .where((row) => row['id'] == productId)
+        .firstOrNull;
+    if (product == null || product['unsupported'] == true) return;
+    final price = saleCatalog.priceWithoutAddedTax(product, displayedPrice);
+    if (quickItem == null) {
+      if (!cart.containsKey(productId)) return;
+      draft.manualPrices[productId] = price;
+    } else {
+      final index = quickItems.indexOf(quickItem);
+      if (index == -1 || quickItem.productId != productId) return;
+      quickItems[index] = QuickSaleLine(productId, price, quickItem.quantity);
+    }
+    _ordersChanged();
+  }
+
   void selectCustomer(PosRecord? row) {
     if (saving) return;
     activeOrder.customerId = row?['id'] as int?;
@@ -713,6 +793,9 @@ class Register extends ChangeNotifier {
         } on TimeoutException {
           connected = false;
         }
+      }
+      if (quote.lines.any((line) => line['price_type'] == 'manual')) {
+        await verifyPricePermission(snapshot, allowOffline: true);
       }
       if (sessionClosed ||
           catalog!.session != snapshot.session ||

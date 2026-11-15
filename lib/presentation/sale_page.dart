@@ -29,6 +29,7 @@ class _SalePageState extends State<SalePage> {
   int? category;
   String search = '';
   String ticketSearch = '';
+  bool editingCartPrice = false;
   final searchController = TextEditingController();
   Register get register => widget.register;
   Catalog get catalog => register.catalog!;
@@ -142,7 +143,8 @@ class _SalePageState extends State<SalePage> {
     final snapshot = register.saleCatalog.withScannedProducts([product]);
     final order = register.activeOrder;
     final id = product['id'] as int;
-    final byPrice = register.weightByPrice;
+    final manualPrice = order.manualPrices[id];
+    final byPrice = register.weightByPrice && manualPrice != 0;
     final unit = (product['uom_id'] as List?)?.last.toString() ?? '';
     final current = register.cart[id];
     final now = DateTime.now();
@@ -152,7 +154,7 @@ class _SalePageState extends State<SalePage> {
     double weight(double value) => byPrice
         ? weightForPrice(
             value,
-            snapshot.scaleUnitPrice(product),
+            snapshot.scaleUnitPrice(product, manualPrice: manualPrice),
             priceIncrement,
           )
         : roundTo(value, increment);
@@ -161,7 +163,7 @@ class _SalePageState extends State<SalePage> {
           ? ''
           : byPrice
           ? snapshot
-                .quote({id: current}, now)
+                .quote({id: current}, now, manualPrices: order.manualPrices)
                 .total
                 .toStringAsFixed(snapshot.inputDecimals)
           : current.toStringAsFixed(6).replaceFirst(RegExp(r'\.?0+$'), '');
@@ -169,7 +171,7 @@ class _SalePageState extends State<SalePage> {
         context: context,
         isScrollControlled: true,
         showDragHandle: true,
-        builder: (_) => WeightSheet(
+        builder: (_) => NumericEntrySheet(
           productName: product['display_name'] as String,
           title: context.tr(
             byPrice
@@ -195,7 +197,9 @@ class _SalePageState extends State<SalePage> {
                 'El peso es menor que el mínimo de la unidad.',
               );
             }
-            final total = snapshot.quote({id: quantity}, now).total;
+            final total = snapshot
+                .quote({id: quantity}, now, manualPrices: order.manualPrices)
+                .total;
             return '${quantityLabel(quantity)} $unit · ${register.money(total)}';
           },
         ),
@@ -748,21 +752,90 @@ class _SalePageState extends State<SalePage> {
     onSelected: (selected) => setState(() => category = selected ? id : parent),
   );
 
-  Widget linePrices(PosRecord line, PosRecord product) {
+  Future<void> editCartPrice(
+    PosRecord line,
+    PosRecord product,
+    QuickSaleLine? quickItem,
+  ) async {
+    if (editingCartPrice || !register.canSell || register.saving) return;
+    final snapshot = register.saleCatalog;
+    final draft = register.activeOrder;
+    final id = product['id'] as int;
+    final initial = snapshot
+        .priceWithTax(product, number(line['price_unit']))
+        .toStringAsFixed(snapshot.decimals);
+    editingCartPrice = true;
+    try {
+      if (!register.canSetPrice) await register.verifyPricePermission(snapshot);
+      if (!mounted ||
+          !identical(draft, register.activeOrder) ||
+          register.catalog?.config != snapshot.config ||
+          register.catalog?.session != snapshot.session ||
+          !register.canSell ||
+          register.saving) {
+        return;
+      }
+      final value = await showModalBottomSheet<double>(
+        context: context,
+        isScrollControlled: true,
+        showDragHandle: true,
+        builder: (_) => NumericEntrySheet(
+          title: context.tr('Cambiar precio unitario'),
+          productName: product['display_name'] as String,
+          unit: snapshot.currency,
+          decimals: snapshot.inputDecimals,
+          bottomKeys: snapshot.currencyFormat.keypad(snapshot.decimals),
+          format: snapshot.currencyFormat.format,
+          initial: initial,
+          decimalKey: snapshot.currencyFormat.decimalSeparator,
+          allowZero: true,
+          preview: (price) {
+            final total = roundTo(
+              price * number(line['qty']),
+              snapshot.precision,
+            );
+            return '${context.tr('Total de la línea')} · ${snapshot.money(total, symbol: register.showCurrencySymbol)}';
+          },
+        ),
+      );
+      if (!mounted || value == null || value == double.parse(initial)) return;
+      await register.changeCartPrice(
+        snapshot,
+        draft,
+        id,
+        value,
+        quickItem: quickItem,
+      );
+    } catch (error) {
+      if (mounted) message(error);
+    } finally {
+      editingCartPrice = false;
+    }
+  }
+
+  Widget linePrices(
+    PosRecord line,
+    PosRecord product, {
+    QuickSaleLine? quickItem,
+  }) {
     final theme = Theme.of(context);
-    final tax = product['tax'] as PosRecord?;
-    final unit = number(line['price_unit']);
-    final grossUnit = tax?['price_include'] == true
-        ? unit
-        : unit * (1 + number(tax?['amount']) / 100);
+    final grossUnit = catalog.priceWithTax(product, number(line['price_unit']));
     return Padding(
       padding: const EdgeInsets.only(top: 6),
       child: Row(
         crossAxisAlignment: CrossAxisAlignment.end,
         children: [
           Expanded(
-            child: Text(
-              '${context.tr('Und.')} ${register.money(grossUnit)} × ${quantityLabel(number(line['qty']))}',
+            child: InkWell(
+              onLongPress: register.saving
+                  ? null
+                  : () => editCartPrice(line, product, quickItem),
+              child: Padding(
+                padding: const EdgeInsets.symmetric(vertical: 4),
+                child: Text(
+                  '${context.tr('Und.')} ${register.money(grossUnit)} × ${quantityLabel(number(line['qty']))}',
+                ),
+              ),
             ),
           ),
           const SizedBox(width: 8),
@@ -1023,7 +1096,9 @@ class _SalePageState extends State<SalePage> {
             ),
           ],
         ),
-        subtitle: line == null ? null : linePrices(line, product),
+        subtitle: line == null
+            ? null
+            : linePrices(line, product, quickItem: item),
       ),
     );
   }

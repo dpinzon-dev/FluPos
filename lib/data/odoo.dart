@@ -120,6 +120,28 @@ class Odoo {
     return allowed.every((value) => value == true);
   }
 
+  Future<bool> canChangePrices(
+    int config,
+    int company, {
+    bool? restricted,
+  }) async {
+    final context = {
+      'allowed_company_ids': [company],
+    };
+    restricted ??=
+        (await read('pos.config', config, [
+          'restrict_price_control',
+        ], context))['restrict_price_control'] !=
+        false;
+    return !restricted ||
+        await call('res.users', 'has_group', {
+              'ids': [await identity()],
+              'group_ext_id': 'point_of_sale.group_pos_manager',
+              'context': context,
+            }) ==
+            true;
+  }
+
   void close() => _http.close(force: true);
 
   Future<void> revokeAndClose() async {
@@ -891,13 +913,11 @@ class Odoo {
       'company': company,
       'currency': currency['name'],
       'can_sell': await canCreateOrders(company),
-      'can_set_price':
-          config['restrict_price_control'] != true ||
-          await call('res.users', 'has_group', {
-                'ids': [await identity()],
-                'group_ext_id': 'point_of_sale.group_pos_manager',
-              }) ==
-              true,
+      'can_set_price': await canChangePrices(
+        configId,
+        company,
+        restricted: config['restrict_price_control'] != false,
+      ),
       'receipt_company': companyInfo,
       'receipt_cashier': cashier,
       'receipt_time_format': ?receiptTimeFormat,

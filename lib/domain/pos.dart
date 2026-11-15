@@ -113,13 +113,18 @@ class Catalog {
     Map<int, num> cart,
     DateTime time, {
     List<QuickSaleLine> quickItems = const [],
+    Map<int, double> manualPrices = const {},
   }) {
     final lines = <PosRecord>[];
     final taxes = <int, double>{};
     var net = 0.0;
     final entries = [
       for (final item in cart.entries)
-        (id: item.key, quantity: item.value, manualPrice: null as double?),
+        (
+          id: item.key,
+          quantity: item.value,
+          manualPrice: manualPrices[item.key],
+        ),
       for (final item in quickItems)
         (id: item.productId, quantity: item.quantity, manualPrice: item.price),
     ];
@@ -176,14 +181,20 @@ class Catalog {
     return Quote(lines, roundTo(net, precision), roundTo(tax, precision));
   }
 
-  double scaleUnitPrice(PosRecord product) =>
-      roundTo(_withTax(product, number(product['lst_price'])), precision);
+  double scaleUnitPrice(PosRecord product, {double? manualPrice}) => roundTo(
+    priceWithTax(product, manualPrice ?? number(product['lst_price'])),
+    precision,
+  );
 
-  double _withTax(PosRecord product, double price) {
+  double priceWithTax(PosRecord product, double price) =>
+      price * _taxFactor(product);
+
+  double priceWithoutAddedTax(PosRecord product, double price) =>
+      price / _taxFactor(product);
+
+  double _taxFactor(PosRecord product) {
     final tax = product['tax'] as PosRecord?;
-    return tax?['price_include'] == true
-        ? price
-        : price * (1 + number(tax?['amount']) / 100);
+    return tax?['price_include'] == true ? 1 : 1 + number(tax?['amount']) / 100;
   }
 
   double payable(Quote quote, PosRecord method) {
@@ -237,15 +248,18 @@ class ActiveOrder {
     Map<int, num>? items,
     List<QuickSaleLine>? quickItems,
     Map<int, PosRecord>? scannedProducts,
+    Map<int, double>? manualPrices,
     this.customerId,
   }) : items = items ?? {},
        quickItems = quickItems ?? [],
-       scannedProducts = scannedProducts ?? {};
+       scannedProducts = scannedProducts ?? {},
+       manualPrices = manualPrices ?? {};
 
   final int id;
   final Map<int, num> items;
   final List<QuickSaleLine> quickItems;
   final Map<int, PosRecord> scannedProducts;
+  final Map<int, double> manualPrices;
   bool get isEmpty => items.isEmpty && quickItems.isEmpty;
   int? customerId;
 
@@ -262,6 +276,9 @@ class ActiveOrder {
       for (final product in rows(data['scanned_products'] ?? []))
         product['id'] as int: product,
     },
+    manualPrices: (data['manual_prices'] as PosRecord? ?? {}).map(
+      (key, value) => MapEntry(int.parse(key), number(value)),
+    ),
   );
 
   PosRecord toJson() => {
@@ -271,6 +288,8 @@ class ActiveOrder {
     'quick_items': quickItems.map((item) => item.toJson()).toList(),
     if (scannedProducts.isNotEmpty)
       'scanned_products': scannedProducts.values.toList(),
+    if (manualPrices.isNotEmpty)
+      'manual_prices': manualPrices.map((id, price) => MapEntry('$id', price)),
   };
 }
 

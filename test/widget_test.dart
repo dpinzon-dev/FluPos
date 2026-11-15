@@ -1,4 +1,5 @@
 import 'package:flu_pos/presentation/checkout/customer_picker.dart';
+import 'package:flu_pos/presentation/checkout/numeric_keypad.dart';
 import 'package:flu_pos/presentation/checkout/payment_sheet.dart';
 import 'package:flu_pos/presentation/checkout/receipt_page.dart';
 import 'package:flu_pos/domain/pos.dart';
@@ -162,7 +163,118 @@ class BarcodeOdoo extends Odoo {
   }
 }
 
+class PricePermissionOdoo extends Odoo {
+  PricePermissionOdoo() : super('http://localhost', 'test', 'test');
+  bool restricted = false;
+  bool manager = false;
+  int groupChecks = 0;
+
+  @override
+  Future<dynamic> call(
+    String model,
+    String method,
+    PosRecord args, {
+    Duration responseTimeout = const Duration(seconds: 12),
+  }) async {
+    if (model == 'pos.config' && method == 'read') {
+      expect(args['ids'], [1]);
+      expect(args['context']['allowed_company_ids'], [1]);
+      return <PosRecord>[
+        {'restrict_price_control': restricted},
+      ];
+    }
+    if (model == 'res.users' && method == 'context_get') return {'uid': 7};
+    if (model == 'res.users' && method == 'has_group') {
+      groupChecks++;
+      expect(args['ids'], [7]);
+      expect(args['group_ext_id'], 'point_of_sale.group_pos_manager');
+      return manager;
+    }
+    throw StateError('Unexpected RPC: $model.$method');
+  }
+}
+
 void main() {
+  testWidgets('mantener presionado el precio abre el editor en el carrito', (
+    tester,
+  ) async {
+    final register = Register()
+      ..catalog = Catalog({
+        ...fixture.data,
+        'name': 'Caja de prueba',
+        'categories': [],
+        'customers': [],
+        'can_set_price': true,
+      })
+      ..activeOrders = [
+        ActiveOrder(1, items: {10: 2}),
+      ];
+    addTearDown(register.dispose);
+    await tester.pumpWidget(
+      MaterialApp(
+        locale: const Locale('es'),
+        supportedLocales: const [Locale('es')],
+        localizationsDelegates: GlobalMaterialLocalizations.delegates,
+        home: SalePage(register: register),
+      ),
+    );
+    await tester.tap(find.text('Ver carrito'));
+    await tester.pumpAndSettle();
+    await tester.longPress(find.text('Und. COP 1.190 × 2'));
+    await tester.pumpAndSettle();
+    expect(find.text('Cambiar precio unitario'), findsOneWidget);
+    expect(find.text('1.190 COP'), findsOneWidget);
+    final keypad = find.byType(NumericKeypad);
+    await tester.tap(find.descendant(of: keypad, matching: find.text('2')));
+    await tester.tap(find.descendant(of: keypad, matching: find.text('00')));
+    await tester.pumpAndSettle();
+    expect(find.text('Total de la línea · COP 400'), findsOneWidget);
+    await tester.tap(find.text('Aceptar'));
+    await tester.pumpAndSettle();
+    expect(
+      find.text(
+        'Conéctate a Odoo para verificar el permiso de cambiar precios.',
+      ),
+      findsOneWidget,
+    );
+    expect(register.activeOrder.manualPrices, isEmpty);
+    await tester.pump(const Duration(seconds: 3));
+  });
+
+  test('Odoo exige responsable cuando la caja restringe precios', () async {
+    final odoo = PricePermissionOdoo();
+    addTearDown(odoo.close);
+    expect(await odoo.canChangePrices(1, 1), isTrue);
+    expect(odoo.groupChecks, 0);
+    odoo.restricted = true;
+    expect(await odoo.canChangePrices(1, 1), isFalse);
+    odoo.manager = true;
+    expect(await odoo.canChangePrices(1, 1), isTrue);
+    expect(odoo.groupChecks, 2);
+  });
+
+  test(
+    'el precio manual de una línea persiste y aplica los impuestos del POS',
+    () {
+      final product = fixture.products.single;
+      final price = fixture.priceWithoutAddedTax(product, 1300);
+      final draft = ActiveOrder(1, items: {10: 2}, manualPrices: {10: price});
+      final restored = ActiveOrder.fromJson(draft.toJson());
+      final register = Register()
+        ..catalog = fixture
+        ..activeOrders = [restored];
+      addTearDown(register.dispose);
+      final edited = register.quote(fixture, time);
+      final normal = fixture.quote({10: 2}, time);
+      expect(edited.total, 2600);
+      expect(edited.lines.single['price_type'], 'manual');
+      expect(edited.lines.single['price_unit'], price);
+      expect(normal.total, 2380);
+      expect(normal.lines.single.containsKey('price_type'), isFalse);
+      expect(fixture.quote({10: 2}, time, manualPrices: {10: 0}).total, 0);
+    },
+  );
+
   testWidgets(
     'las categorías se ajustan al ancho y se desplazan con el catálogo',
     (tester) async {

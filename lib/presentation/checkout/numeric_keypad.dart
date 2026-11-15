@@ -80,8 +80,8 @@ class NumericKeypad extends StatelessWidget {
   }
 }
 
-class WeightSheet extends StatefulWidget {
-  const WeightSheet({
+class NumericEntrySheet extends StatefulWidget {
+  const NumericEntrySheet({
     super.key,
     required this.title,
     required this.productName,
@@ -92,6 +92,7 @@ class WeightSheet extends StatefulWidget {
     required this.preview,
     this.initial = '',
     this.decimalKey = ',',
+    this.allowZero = false,
   });
   final String title;
   final String productName;
@@ -102,12 +103,13 @@ class WeightSheet extends StatefulWidget {
   final String Function(double) preview;
   final String initial;
   final String decimalKey;
+  final bool allowZero;
 
   @override
-  State<WeightSheet> createState() => _WeightSheetState();
+  State<NumericEntrySheet> createState() => _NumericEntrySheetState();
 }
 
-class _WeightSheetState extends State<WeightSheet> {
+class _NumericEntrySheetState extends State<NumericEntrySheet> {
   String? digits;
   @override
   Widget build(BuildContext context) {
@@ -115,7 +117,7 @@ class _WeightSheetState extends State<WeightSheet> {
     final value = double.tryParse(current);
     String? result;
     String? error;
-    if (value != null && value > 0) {
+    if (value != null && (value > 0 || (widget.allowZero && value == 0))) {
       try {
         result = widget.preview(value);
       } on FormatException catch (e) {

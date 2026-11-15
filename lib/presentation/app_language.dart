@@ -52,6 +52,10 @@ const _translations = {
     'Elige un producto existente en el catálogo de Odoo, por ejemplo «Sin registro». El botón + del carrito permite venderlo con un precio unitario y una cantidad elegidos en cada venta.':
         'Choose an existing Odoo product, such as “Unlisted item”. Use the cart’s + button to sell it at a unit price and quantity you set for each sale.',
     'Precio unitario': 'Unit price',
+    'Cambiar precio unitario': 'Edit unit price',
+    'Total de la línea': 'Line total',
+    'Conéctate a Odoo para verificar el permiso de cambiar precios.':
+        'Connect to Odoo to verify your permission to change prices.',
     'Precio × cantidad': 'Price × quantity',
     'Cantidad': 'Quantity',
     'Borrar un dígito': 'Delete one digit',

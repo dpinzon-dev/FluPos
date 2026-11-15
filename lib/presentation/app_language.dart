@@ -137,6 +137,8 @@ const _translations = {
     'Volver a consultar': 'Check again',
     'Usuario': 'Username',
     'Contraseña': 'Password',
+    'Mostrar contraseña': 'Show password',
+    'Ocultar contraseña': 'Hide password',
     'Conectando…': 'Connecting…',
     'Iniciar sesión': 'Sign in',
     'Campo obligatorio': 'Required',

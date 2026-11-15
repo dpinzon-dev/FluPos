@@ -22,6 +22,7 @@ class _ConnectionPageState extends State<ConnectionPage> {
   );
   final username = TextEditingController();
   final password = TextEditingController();
+  bool showPassword = false;
   List<String> databases = [];
   String? databaseMessage;
 
@@ -103,6 +104,7 @@ class _ConnectionPageState extends State<ConnectionPage> {
     }
     setState(() {
       waiting = true;
+      showPassword = false;
       error = null;
     });
     Odoo? odoo;
@@ -286,7 +288,7 @@ class _ConnectionPageState extends State<ConnectionPage> {
     padding: const EdgeInsets.only(bottom: 14),
     child: TextFormField(
       controller: controller,
-      obscureText: secret,
+      obscureText: secret && !showPassword,
       keyboardType: type,
       autocorrect: false,
       enableSuggestions: false,
@@ -295,7 +297,22 @@ class _ConnectionPageState extends State<ConnectionPage> {
           (widget.register.profile == null ||
               (controller != url && controller != db)),
       onChanged: controller == url ? scheduleDiscovery : null,
-      decoration: InputDecoration(labelText: context.tr(label)),
+      decoration: InputDecoration(
+        labelText: context.tr(label),
+        suffixIcon: secret
+            ? IconButton(
+                tooltip: context.tr(
+                  showPassword ? 'Ocultar contraseña' : 'Mostrar contraseña',
+                ),
+                onPressed: waiting
+                    ? null
+                    : () => setState(() => showPassword = !showPassword),
+                icon: Icon(
+                  showPassword ? Icons.visibility_off : Icons.visibility,
+                ),
+              )
+            : null,
+      ),
       validator: (value) => value == null || value.trim().isEmpty
           ? context.tr('Campo obligatorio')
           : null,

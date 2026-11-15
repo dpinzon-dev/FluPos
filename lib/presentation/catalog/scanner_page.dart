@@ -156,7 +156,7 @@ class _ScannerPageState extends State<ScannerPage> {
               child: ScanWindowOverlay(
                 controller: camera,
                 scanWindow: window,
-                color: Colors.black,
+                color: const Color(0x38000000),
                 borderColor: Colors.white,
                 borderWidth: 2,
               ),

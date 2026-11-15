@@ -5,6 +5,7 @@ import 'package:flutter/services.dart';
 import 'package:mobile_scanner/mobile_scanner.dart';
 import 'package:flu_pos/application/register.dart';
 import 'package:flu_pos/presentation/app_language.dart';
+import 'package:flu_pos/presentation/top_notice.dart';
 
 class ScannerPage extends StatefulWidget {
   const ScannerPage({
@@ -23,11 +24,8 @@ class _ScannerPageState extends State<ScannerPage> {
     detectionSpeed: DetectionSpeed.normal,
     detectionTimeoutMs: 150,
   );
-  Timer? hide;
   String? lastCode;
   DateTime? lastSeen;
-  String? notice;
-  bool accepted = false;
 
   bool editing = false;
   late double windowScale = widget.register.scannerScale;
@@ -60,14 +58,13 @@ class _ScannerPageState extends State<ScannerPage> {
     var label = context
         .tr('Código sin producto: {code}')
         .replaceFirst('{code}', code);
-    var success = false;
     if (product != null) {
       final id = product['id'] as int;
       label = product['display_name'] as String;
       try {
         if (product['unsupported'] != false) throw const FormatException();
         if (product['to_weight'] == true) {
-          unawaited(vibrateForScan());
+          unawaited(playScanFeedback());
           editing = true;
           try {
             if (!await widget.onWeightedProduct(product) || !mounted) return;
@@ -80,25 +77,17 @@ class _ScannerPageState extends State<ScannerPage> {
         } else {
           catalog.quote({id: (register.cart[id] ?? 0) + 1}, DateTime.now());
           register.quantity(id, 1);
-          unawaited(vibrateForScan());
+          unawaited(playScanFeedback());
           label = '$label ×${register.cart[id]}';
         }
-        success = true;
       } on FormatException {
         label = '$label · ${context.tr('No disponible')}';
       }
     }
-    hide?.cancel();
-    setState(() {
-      notice = label;
-      accepted = success;
-    });
-    hide = Timer(const Duration(seconds: 2), () {
-      if (mounted) setState(() => notice = null);
-    });
+    showTopNotice(context, label);
   }
 
-  Future<void> vibrateForScan() async {
+  Future<void> playScanFeedback() async {
     try {
       await const MethodChannel(
         'flupos/device',
@@ -112,7 +101,6 @@ class _ScannerPageState extends State<ScannerPage> {
 
   @override
   void dispose() {
-    hide?.cancel();
     unawaited(camera.dispose());
     super.dispose();
   }
@@ -207,13 +195,10 @@ class _ScannerPageState extends State<ScannerPage> {
                           await widget.register.saveSettings(scanScale: value);
                         } catch (_) {
                           if (!context.mounted) return;
-                          ScaffoldMessenger.of(context).showSnackBar(
-                            SnackBar(
-                              content: Text(
-                                context.tr(
-                                  'No se pudo guardar el tamaño del escáner.',
-                                ),
-                              ),
+                          showTopNotice(
+                            context,
+                            context.tr(
+                              'No se pudo guardar el tamaño del escáner.',
                             ),
                           );
                         }
@@ -224,29 +209,6 @@ class _ScannerPageState extends State<ScannerPage> {
                 ),
               ),
             ),
-            if (notice != null)
-              Align(
-                alignment: Alignment.bottomCenter,
-                child: SafeArea(
-                  child: Card(
-                    child: Padding(
-                      padding: const EdgeInsets.all(16),
-                      child: Row(
-                        mainAxisSize: MainAxisSize.min,
-                        children: [
-                          Icon(
-                            accepted
-                                ? Icons.check_circle_outline
-                                : Icons.info_outline,
-                          ),
-                          const SizedBox(width: 8),
-                          Flexible(child: Text(notice!)),
-                        ],
-                      ),
-                    ),
-                  ),
-                ),
-              ),
           ],
         );
       },

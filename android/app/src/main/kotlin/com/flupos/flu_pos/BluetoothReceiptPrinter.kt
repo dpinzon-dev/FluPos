@@ -5,18 +5,8 @@ import android.annotation.SuppressLint
 import android.app.Activity
 import android.bluetooth.BluetoothManager
 import android.content.pm.PackageManager
-import android.graphics.Bitmap
-import android.graphics.BitmapFactory
-import android.graphics.Canvas
-import android.graphics.Color
-import android.graphics.Rect
-import android.graphics.Typeface
 import android.os.Build
-import android.text.Layout
-import android.text.StaticLayout
-import android.text.TextPaint
 import io.flutter.plugin.common.MethodChannel
-import java.io.ByteArrayOutputStream
 import java.util.UUID
 import java.util.concurrent.Executors
 import java.util.concurrent.TimeUnit
@@ -82,14 +72,7 @@ class BluetoothReceiptPrinter(private val activity: Activity) {
                 }
                 val printer = bluetooth.bondedDevices.firstOrNull { it.address == address }
                     ?: error("Printer not paired")
-                val job = ByteArrayOutputStream().apply {
-                    write(byteArrayOf(0x1B, 0x40, 0x1D, 0x4C, 0, 0, 0x1D, 0x57, width.toByte(), (width shr 8).toByte()))
-                    val receipt = EscPosRaster(this, width)
-                    if (logo != null) renderLogo(receipt, width, logo)
-                    for (line in lines) renderLine(receipt, width, line)
-                    receipt.finish()
-                    write(byteArrayOf(0x1B, 0x64, 0x03))
-                }.toByteArray()
+                val job = ReceiptEncoder.encode(width, lines, logo)
                 printer.createRfcommSocketToServiceRecord(serialPort).use { socket ->
                     val timeout = timeouts.schedule({ runCatching { socket.close() } }, 20, TimeUnit.SECONDS)
                     try {
@@ -107,68 +90,6 @@ class BluetoothReceiptPrinter(private val activity: Activity) {
                 activity.runOnUiThread { result.success(null) }
             } catch (_: Exception) {
                 activity.runOnUiThread { result.error("bluetooth_print", null, null) }
-            }
-        }
-    }
-
-    private fun renderLine(receipt: EscPosRaster, width: Int, line: Map<String, Any>) {
-        val text = line["text"] as? String ?: return
-        val right = line["right"] as? String
-        val paint = TextPaint(android.graphics.Paint.ANTI_ALIAS_FLAG).apply {
-            color = Color.BLACK
-            textSize = (width / 20f).coerceIn(17f, 30f)
-            if (line["bold"] == true) typeface = Typeface.DEFAULT_BOLD
-        }
-        val rightWidth = right?.let { (paint.measureText(it).toInt() + 2).coerceAtMost(width / 2) } ?: 0
-        val leftWidth = if (right == null) width else width - rightWidth - 10
-        fun layout(value: String, columns: Int, alignment: Layout.Alignment) =
-            StaticLayout.Builder.obtain(value, 0, value.length, paint, columns)
-                .setAlignment(alignment).setIncludePad(false).build()
-        val left = layout(text, leftWidth,
-            if (line["center"] == true) Layout.Alignment.ALIGN_CENTER else Layout.Alignment.ALIGN_NORMAL)
-        val amount = right?.let { layout(it, rightWidth, Layout.Alignment.ALIGN_OPPOSITE) }
-        val height = maxOf(left.height, amount?.height ?: 0) + 3
-        renderRows(receipt, width, height) { canvas ->
-            left.draw(canvas)
-            if (amount != null) {
-                canvas.translate((width - rightWidth).toFloat(), 0f)
-                amount.draw(canvas)
-            }
-        }
-    }
-
-    private fun renderLogo(receipt: EscPosRaster, width: Int, encoded: ByteArray) {
-        val bitmap = BitmapFactory.decodeByteArray(encoded, 0, encoded.size) ?: return
-        try {
-            val scale = minOf((width * .65f) / bitmap.width, 96f / bitmap.height, 1f)
-            val imageWidth = (bitmap.width * scale).toInt().coerceAtLeast(1)
-            val height = (bitmap.height * scale).toInt().coerceAtLeast(1)
-            val left = (width - imageWidth) / 2
-            val target = Rect(left, 0, left + imageWidth, height)
-            renderRows(receipt, width, height + 6) { canvas ->
-                canvas.drawBitmap(bitmap, null, target, TextPaint(android.graphics.Paint.FILTER_BITMAP_FLAG))
-            }
-        } finally {
-            bitmap.recycle()
-        }
-    }
-
-    private fun renderRows(receipt: EscPosRaster, width: Int, height: Int, draw: (Canvas) -> Unit) {
-        val pixels = IntArray(width)
-        for (top in 0 until height step 128) {
-            val rows = minOf(128, height - top)
-            val bitmap = Bitmap.createBitmap(width, rows, Bitmap.Config.ARGB_8888)
-            try {
-                val canvas = Canvas(bitmap)
-                canvas.drawColor(Color.WHITE)
-                canvas.translate(0f, -top.toFloat())
-                draw(canvas)
-                for (y in 0 until rows) {
-                    bitmap.getPixels(pixels, 0, width, 0, y, width, 1)
-                    receipt.appendRow(pixels)
-                }
-            } finally {
-                bitmap.recycle()
             }
         }
     }

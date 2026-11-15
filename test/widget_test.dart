@@ -225,6 +225,7 @@ void main() {
       expect(find.text(printerComponentUnavailable), findsOneWidget);
       expect(register.printer, isEmpty);
       expect(tester.takeException(), isNull);
+      await tester.pump(const Duration(seconds: 3));
     },
   );
 
@@ -295,6 +296,12 @@ void main() {
       expect(methods.single.method, 'printDirect');
       final args = methods.single.arguments as Map;
       expect(args['width'], 384);
+      final printedLines = args['lines'] as List;
+      expect(printedLines.where((line) => line['rule'] == true), hasLength(3));
+      expect(
+        printedLines.where((line) => line['size'] == 'total').single['text'],
+        'Total a pagar',
+      );
       expect(
         (args['lines'] as List).map((line) => line['text']),
         containsAll([
@@ -307,7 +314,13 @@ void main() {
         (args['lines'] as List).any((line) => line['text'] == 'Ticket $code'),
         true,
       );
-      await tester.pump(const Duration(seconds: 1));
+      await tester.pump();
+      final notice = find.text('Recibo enviado a la impresora.');
+      expect(notice, findsOneWidget);
+      expect(tester.getTopLeft(notice).dy, lessThan(100));
+      await tester.pump(const Duration(seconds: 3));
+      await tester.pump();
+      expect(notice, findsNothing);
     },
   );
 
@@ -680,6 +693,8 @@ void main() {
           contains('COP 10'),
           contains('COP 1.200'),
           contains('NIT: 900000123-4'),
+          contains('class="qty"'),
+          contains('class="total"'),
         ),
       );
       expect(order['date_order'], '2026-11-12 12:00:00');

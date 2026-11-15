@@ -2,6 +2,8 @@ package com.flupos.flu_pos
 
 import android.content.Context
 import android.content.Intent
+import android.media.AudioAttributes
+import android.media.SoundPool
 import android.net.Uri
 import android.os.Build
 import android.os.VibrationEffect
@@ -17,10 +19,14 @@ import io.flutter.plugin.common.MethodChannel
 class MainActivity : FlutterActivity() {
     private var receiptView: WebView? = null
     private val bluetoothPrinter by lazy { BluetoothReceiptPrinter(this) }
+    private var scanSound: SoundPool? = null
+    private var scanSample = 0
+    private var scanSoundReady = false
 
     override fun configureFlutterEngine(flutterEngine: FlutterEngine) {
         super.configureFlutterEngine(flutterEngine)
         RegisterCheckJob.schedule(this)
+        prepareScanSound()
         MethodChannel(flutterEngine.dartExecutor.binaryMessenger, "flupos/device")
             .setMethodCallHandler { call, result ->
                 when (call.method) {
@@ -53,6 +59,7 @@ class MainActivity : FlutterActivity() {
                     }
                     "scanFeedback" -> {
                         vibrateForScan()
+                        if (scanSoundReady) scanSound?.play(scanSample, 1f, 1f, 0, 0, 1f)
                         result.success(null)
                     }
                     "print" -> {
@@ -93,12 +100,30 @@ class MainActivity : FlutterActivity() {
         }
     }
 
+    private fun prepareScanSound() {
+        if (scanSound != null) return
+        val pool = SoundPool.Builder()
+            .setMaxStreams(1)
+            .setAudioAttributes(AudioAttributes.Builder()
+                .setUsage(AudioAttributes.USAGE_ASSISTANCE_SONIFICATION)
+                .setContentType(AudioAttributes.CONTENT_TYPE_SONIFICATION)
+                .build())
+            .build()
+        pool.setOnLoadCompleteListener { _, sample, status ->
+            if (scanSound === pool && sample == scanSample) scanSoundReady = status == 0
+        }
+        scanSound = pool
+        scanSample = pool.load(this, R.raw.scan_beep, 1)
+    }
+
     override fun onRequestPermissionsResult(requestCode: Int, permissions: Array<out String>, grantResults: IntArray) {
         super.onRequestPermissionsResult(requestCode, permissions, grantResults)
         bluetoothPrinter.permissionResult(requestCode)
     }
 
     override fun onDestroy() {
+        scanSound?.release()
+        scanSound = null
         bluetoothPrinter.close()
         receiptView?.destroy()
         super.onDestroy()

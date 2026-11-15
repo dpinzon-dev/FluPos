@@ -4,6 +4,7 @@ import 'package:flu_pos/domain/pos.dart';
 import 'package:flu_pos/application/register.dart';
 import 'package:flu_pos/presentation/checkout/receipt_page.dart';
 import 'package:flu_pos/presentation/app_language.dart';
+import 'package:flu_pos/presentation/top_notice.dart';
 import 'package:flu_pos/presentation/orders/refund_page.dart';
 
 Future<void> openOdoo(
@@ -18,10 +19,9 @@ Future<void> openOdoo(
     ).invokeMethod<void>('open', {'url': url});
   } on PlatformException {
     if (context.mounted) {
-      ScaffoldMessenger.of(context).showSnackBar(
-        SnackBar(
-          content: Text(context.tr('No se pudo abrir Odoo en el navegador.')),
-        ),
+      showTopNotice(
+        context,
+        context.tr('No se pudo abrir Odoo en el navegador.'),
       );
     }
   }
@@ -74,9 +74,7 @@ class _OrderHistoryPageState extends State<OrderHistoryPage> {
       );
     } catch (error) {
       if (mounted) {
-        ScaffoldMessenger.of(
-          context,
-        ).showSnackBar(SnackBar(content: Text(context.tr(error.toString()))));
+        showTopNotice(context, context.tr(error.toString()));
       }
     }
   }
@@ -115,13 +113,10 @@ class _OrderHistoryPageState extends State<OrderHistoryPage> {
       );
     } catch (error) {
       if (mounted) {
-        ScaffoldMessenger.of(context).showSnackBar(
-          SnackBar(
-            content: Text(
-              context.tr(
-                error is FormatException ? error.message : error.toString(),
-              ),
-            ),
+        showTopNotice(
+          context,
+          context.tr(
+            error is FormatException ? error.message : error.toString(),
           ),
         );
       }

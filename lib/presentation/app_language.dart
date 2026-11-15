@@ -10,6 +10,7 @@ extension AppLanguage on BuildContext {
 
 const _translations = {
   'en': {
+    'Recibo enviado a la impresora.': 'Receipt sent to the printer.',
     'Hora de consulta de caja': 'Register check time',
     'Hora de Colombia': 'Colombia time',
     'No se pudo leer la hora de consulta. Toca para reintentar.':

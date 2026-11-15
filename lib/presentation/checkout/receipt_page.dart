@@ -3,6 +3,7 @@ import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:flu_pos/domain/pos.dart';
 import 'package:flu_pos/presentation/app_language.dart';
+import 'package:flu_pos/presentation/top_notice.dart';
 
 import 'package:flu_pos/presentation/settings/printer_settings.dart';
 
@@ -260,30 +261,40 @@ class _ReceiptPageState extends State<ReceiptPage> {
     final itemRows = items(context)
         .map(
           (item) =>
-              '<tr><td>${e(item[0])}</td><td>${e(item[1])}<small>${e(item[3])}</small></td><td>${e(item[2])}</td></tr>',
+              '<tr><td class="qty">${e(item[0])}</td>'
+              '<td>${e(item[1])}<small>${e(item[3])}</small></td>'
+              '<td class="amount">${e(item[2])}</td></tr>',
         )
         .join();
     final totalRows = totals(context)
         .map(
           (row) =>
-              '<tr><td colspan="2">${e(row[0])}</td><td>${e(row[1])}</td></tr>',
+              '<tr${row[0] == context.tr('Total a pagar') ? ' class="total"' : ''}>'
+              '<td colspan="2">${e(row[0])}</td><td class="amount">${e(row[1])}</td></tr>',
         )
         .join();
     final language = Localizations.localeOf(context).languageCode;
     return '''
-<!doctype html><html lang="$language"><meta charset="utf-8">
+<!doctype html><html lang="$language"><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
 <style>
-body{font:12px sans-serif;color:#111;margin:0}.ticket{max-width:72mm;margin:auto;padding:3mm}
-header,footer{text-align:center}header{margin-bottom:6mm}img{max-width:42mm;max-height:16mm}
-h2{font-size:15px;margin:2mm 0}p{margin:1mm 0;white-space:pre-line;overflow-wrap:anywhere}table{width:100%;border-collapse:collapse}
-td{vertical-align:top;padding:1.4mm 0}td:first-child{padding-right:2mm}
-td:last-child{text-align:right;white-space:nowrap;padding-left:2mm}
-small{display:block;margin-top:1mm}tbody.totals{border-top:1px dashed #888}
-.totals tr:first-child, .items td:last-child{font-weight:bold}footer{margin-top:5mm}
+body{font:12px/1.35 sans-serif;color:#000;margin:0}
+.ticket{box-sizing:border-box;max-width:72mm;margin:auto;padding:3mm}
+header,footer{text-align:center}header,tbody.items{border-bottom:1px dashed #000}
+header{padding-bottom:2mm}img{display:block;margin:0 auto;max-width:70%;max-height:27mm}
+h1{font-size:16px;margin:1.5mm 0}.reference{font-size:13px;font-weight:bold}
+p{margin:.7mm 0;white-space:pre-line;overflow-wrap:anywhere}
+table{width:100%;border-collapse:collapse}td{vertical-align:top;padding:1.2mm 0;overflow-wrap:anywhere}
+.qty{width:13%;font-weight:bold;padding-right:2mm}
+.amount{text-align:right;padding-left:2mm;font-variant-numeric:tabular-nums}
+.items .amount{font-weight:bold}.total td{font-weight:bold;font-size:15px}
+.total .amount{font-size:17px}
+small{display:block;margin-top:.6mm;font-size:10px}small:empty{display:none}
+footer{border-top:1px dashed #000;margin-top:2mm;padding-top:1.5mm;font-size:10px}
 tr{break-inside:avoid}
 </style>
-<main class="ticket"><header>$logoHtml<h2>${e(companyName)}</h2>
-${paragraphs(receiptHeading(context))}
+<main class="ticket"><header>$logoHtml<h1>${e(companyName)}</h1>
+<p class="reference">${e(receiptHeading(context).first)}</p>
+${paragraphs(receiptHeading(context).skip(1).toList())}
 </header><table><tbody class="items">$itemRows</tbody><tbody class="totals">$totalRows</tbody></table>
 <footer>${paragraphs(receiptFooter(context))}</footer></main></html>''';
   }
@@ -312,26 +323,24 @@ ${paragraphs(receiptHeading(context))}
           'lines': directLines(context),
           if (printsBluetoothLogo(printer)) 'logo': logoBytes,
         });
+        if (context.mounted) {
+          showTopNotice(context, context.tr('Recibo enviado a la impresora.'));
+        }
       } else {
         await channel.invokeMethod<void>('print', {'html': printHtml(context)});
       }
     } on PlatformException catch (error) {
       if (context.mounted) {
-        ScaffoldMessenger.of(context).showSnackBar(
-          SnackBar(
-            content: Text(
-              widget.printer['direct'] == true
-                  ? printerError(context, error)
-                  : context.tr('No se pudo abrir la impresión de Android.'),
-            ),
-          ),
+        showTopNotice(
+          context,
+          widget.printer['direct'] == true
+              ? printerError(context, error)
+              : context.tr('No se pudo abrir la impresión de Android.'),
         );
       }
     } on MissingPluginException {
       if (context.mounted) {
-        ScaffoldMessenger.of(context).showSnackBar(
-          SnackBar(content: Text(context.tr(printerComponentUnavailable))),
-        );
+        showTopNotice(context, context.tr(printerComponentUnavailable));
       }
     } finally {
       if (mounted) setState(() => printing = false);
@@ -339,22 +348,29 @@ ${paragraphs(receiptHeading(context))}
   }
 
   List<PosRecord> directLines(BuildContext context) => [
-    {'text': companyName, 'center': true, 'bold': true},
-    for (final line in receiptHeading(context)) {'text': line, 'center': true},
-    {'text': ''},
+    {'text': companyName, 'center': true, 'bold': true, 'size': 'heading'},
+    {'text': receiptHeading(context).first, 'center': true, 'bold': true},
+    for (final line in receiptHeading(context).skip(1))
+      {'text': line, 'center': true, 'size': 'small'},
+    {'rule': true},
     for (final item in items(context)) ...[
-      {'text': '${item[0]} × ${item[1]}', 'right': item[2]},
-      if (item[3].isNotEmpty) {'text': item[3]},
+      {'qty': item[0], 'text': item[1], 'right': item[2], 'amount_bold': true},
+      if (item[3].isNotEmpty)
+        {'text': item[3], 'indent': true, 'size': 'small'},
     ],
-    {'text': ''},
+    {'rule': true},
     for (final row in totals(context))
       {
         'text': row[0],
         'right': row[1],
-        'bold': row[0] == context.tr('Total a pagar'),
+        if (row[0] == context.tr('Total a pagar')) ...{
+          'bold': true,
+          'size': 'total',
+        },
       },
-    {'text': ''},
-    for (final line in receiptFooter(context)) {'text': line, 'center': true},
+    if (receiptFooter(context).isNotEmpty) {'rule': true},
+    for (final line in receiptFooter(context))
+      {'text': line, 'center': true, 'size': 'small'},
   ];
   @override
   Widget build(BuildContext context) => Scaffold(
@@ -387,7 +403,7 @@ ${paragraphs(receiptHeading(context))}
                   Center(
                     child: Image.memory(
                       bytes,
-                      height: 56,
+                      height: 88,
                       fit: BoxFit.contain,
                       errorBuilder: (_, _, _) => const SizedBox.shrink(),
                     ),
@@ -398,16 +414,29 @@ ${paragraphs(receiptHeading(context))}
                     style: Theme.of(context).textTheme.titleLarge,
                   ),
                 ),
-                for (final line in receiptHeading(context))
+                Center(
+                  child: Text(
+                    receiptHeading(context).first,
+                    textAlign: TextAlign.center,
+                    style: Theme.of(context).textTheme.titleSmall,
+                  ),
+                ),
+                for (final line in receiptHeading(context).skip(1))
                   Center(child: Text(line, textAlign: TextAlign.center)),
-                const SizedBox(height: 12),
+                const Divider(height: 24),
                 for (final item in items(context))
                   ListTile(
                     contentPadding: EdgeInsets.zero,
-                    leading: Text(item[0]),
+                    leading: Text(
+                      item[0],
+                      style: const TextStyle(fontWeight: FontWeight.bold),
+                    ),
                     title: Text(item[1]),
                     subtitle: item[3].isEmpty ? null : Text(item[3]),
-                    trailing: Text(item[2]),
+                    trailing: Text(
+                      item[2],
+                      style: const TextStyle(fontWeight: FontWeight.bold),
+                    ),
                   ),
                 const Divider(),
                 for (final total in totals(context))
@@ -415,7 +444,14 @@ ${paragraphs(receiptHeading(context))}
                     dense: true,
                     contentPadding: EdgeInsets.zero,
                     title: Text(total[0]),
-                    trailing: Text(total[1]),
+                    trailing: Text(
+                      total[1],
+                      style: total[0] == context.tr('Total a pagar')
+                          ? Theme.of(context).textTheme.titleLarge?.copyWith(
+                              fontWeight: FontWeight.w800,
+                            )
+                          : null,
+                    ),
                   ),
                 if (receiptFooter(context).isNotEmpty) const Divider(),
                 for (final line in receiptFooter(context))

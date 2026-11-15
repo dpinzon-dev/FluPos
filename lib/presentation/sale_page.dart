@@ -13,6 +13,7 @@ import 'package:flu_pos/presentation/orders/order_history_page.dart';
 import 'package:flu_pos/presentation/settings/settings_page.dart';
 import 'package:flu_pos/data/odoo.dart' show SessionClosed;
 import 'package:flu_pos/presentation/app_language.dart';
+import 'package:flu_pos/presentation/top_notice.dart';
 import 'package:flu_pos/presentation/checkout/payable_total.dart';
 import 'package:flu_pos/presentation/checkout/quick_add_sheet.dart';
 
@@ -39,9 +40,7 @@ class _SalePageState extends State<SalePage> {
   }
 
   void message(Object text) {
-    ScaffoldMessenger.of(
-      context,
-    ).showSnackBar(SnackBar(content: Text(context.tr(text.toString()))));
+    showTopNotice(context, context.tr(text.toString()));
   }
 
   Future<void> customers() async {

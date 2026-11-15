@@ -2,6 +2,7 @@ import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:flu_pos/application/register.dart';
 import 'package:flu_pos/presentation/app_language.dart';
+import 'package:flu_pos/presentation/top_notice.dart';
 
 const printerWidths = {58: 384, 80: 576, 76: 512, 57: 384, 112: 832};
 
@@ -66,15 +67,11 @@ class PrinterSettings extends StatelessWidget {
       }
     } on PlatformException catch (error) {
       if (context.mounted) {
-        ScaffoldMessenger.of(
-          context,
-        ).showSnackBar(SnackBar(content: Text(printerError(context, error))));
+        showTopNotice(context, printerError(context, error));
       }
     } on MissingPluginException {
       if (context.mounted) {
-        ScaffoldMessenger.of(context).showSnackBar(
-          SnackBar(content: Text(context.tr(printerComponentUnavailable))),
-        );
+        showTopNotice(context, context.tr(printerComponentUnavailable));
       }
     }
   }

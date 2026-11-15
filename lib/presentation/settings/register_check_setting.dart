@@ -1,4 +1,5 @@
 import 'package:flu_pos/presentation/app_language.dart';
+import 'package:flu_pos/presentation/top_notice.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 
@@ -41,12 +42,9 @@ class _RegisterCheckSettingState extends State<RegisterCheckSetting> {
       }
     } on Exception {
       if (mounted) {
-        ScaffoldMessenger.of(context).showSnackBar(
-          SnackBar(
-            content: Text(
-              context.tr('No se pudo guardar la hora de consulta.'),
-            ),
-          ),
+        showTopNotice(
+          context,
+          context.tr('No se pudo guardar la hora de consulta.'),
         );
       }
     } finally {

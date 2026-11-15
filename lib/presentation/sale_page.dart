@@ -627,7 +627,7 @@ class _SalePageState extends State<SalePage> {
                                 categoryChip(
                                   row['name'] as String,
                                   row['id'] as int,
-                                  color: row['color'] as int?,
+                                  colorIndex: row['color'],
                                   active: path.firstOrNull == row['id'],
                                 ),
                             ],
@@ -642,7 +642,7 @@ class _SalePageState extends State<SalePage> {
                                   categoryChip(
                                     row['name'] as String,
                                     row['id'] as int,
-                                    color: row['color'] as int?,
+                                    colorIndex: row['color'],
                                     active: path.skip(1).contains(row['id']),
                                     parent: relation(row['parent_id']),
                                   ),
@@ -737,20 +737,32 @@ class _SalePageState extends State<SalePage> {
   Widget categoryChip(
     String name,
     int? id, {
-    int? color,
+    Object? colorIndex,
     required bool active,
     int? parent,
-  }) => ChoiceChip(
-    label: Text(name),
-    backgroundColor: categoryColor(color, Theme.of(context).brightness),
-    selectedColor: categoryColor(
-      color,
-      Theme.of(context).brightness,
-      selected: true,
-    ),
-    selected: active,
-    onSelected: (selected) => setState(() => category = selected ? id : parent),
-  );
+  }) {
+    final color = categoryColor(colorIndex);
+    final foreground = color == null
+        ? null
+        : color.computeLuminance() > .179
+        ? Colors.black
+        : Colors.white;
+    return ChoiceChip(
+      label: Text(name),
+      backgroundColor: color,
+      selectedColor: color,
+      labelStyle: foreground == null ? null : TextStyle(color: foreground),
+      checkmarkColor: foreground,
+      side: foreground == null
+          ? null
+          : active
+          ? BorderSide(color: foreground, width: 2)
+          : BorderSide.none,
+      selected: active,
+      onSelected: (selected) =>
+          setState(() => category = selected ? id : parent),
+    );
+  }
 
   Future<void> editCartPrice(
     PosRecord line,

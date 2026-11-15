@@ -176,29 +176,23 @@ class _ImageLabel extends StatelessWidget {
   );
 }
 
-const _odooColors = [
-  0xFFF06050,
-  0xFFF4A460,
-  0xFFF7CD1F,
-  0xFF6CC1ED,
-  0xFF814968,
-  0xFFEB7E7F,
-  0xFF2C8397,
-  0xFF475577,
-  0xFFD6145F,
-  0xFF30C381,
-  0xFF9365B8,
+// Odoo 19's $o-colors palette. The POS uses index 0 for no color.
+const _odooCategoryColors = <Color?>[
+  null,
+  Color(0xFFEE2D2D),
+  Color(0xFFDC8534),
+  Color(0xFFE8BB1D),
+  Color(0xFF5794DD),
+  Color(0xFF9F628F),
+  Color(0xFFDB8865),
+  Color(0xFF41A9A2),
+  Color(0xFF304BE0),
+  Color(0xFFEE2F8A),
+  Color(0xFF61C36E),
+  Color(0xFF9872E6),
 ];
 
-Color? categoryColor(
-  int? index,
-  Brightness brightness, {
-  bool selected = false,
-}) {
-  if (index == null || index < 0 || index >= _odooColors.length) return null;
-  final dark = brightness == Brightness.dark;
-  return Color.alphaBlend(
-    Color(_odooColors[index]).withValues(alpha: selected ? .5 : .27),
-    dark ? const Color(0xFF222725) : Colors.white,
-  );
-}
+Color? categoryColor(Object? index) =>
+    index is int && index >= 0 && index < _odooCategoryColors.length
+    ? _odooCategoryColors[index]
+    : null;

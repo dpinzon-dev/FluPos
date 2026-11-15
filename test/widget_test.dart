@@ -195,6 +195,26 @@ class PricePermissionOdoo extends Odoo {
 }
 
 void main() {
+  test('los índices de color coinciden con la paleta de Odoo 19', () {
+    expect(List.generate(12, categoryColor), const [
+      null,
+      Color(0xFFEE2D2D),
+      Color(0xFFDC8534),
+      Color(0xFFE8BB1D),
+      Color(0xFF5794DD),
+      Color(0xFF9F628F),
+      Color(0xFFDB8865),
+      Color(0xFF41A9A2),
+      Color(0xFF304BE0),
+      Color(0xFFEE2F8A),
+      Color(0xFF61C36E),
+      Color(0xFF9872E6),
+    ]);
+    for (final value in [null, false, -1, 12]) {
+      expect(categoryColor(value), isNull);
+    }
+  });
+
   testWidgets('mantener presionado el precio abre el editor en el carrito', (
     tester,
   ) async {
@@ -286,11 +306,17 @@ void main() {
           'name': 'Caja de prueba',
           'categories': [
             for (var id = 1; id <= 8; id++)
-              {'id': id, 'name': 'Categoría $id', 'parent_id': false},
+              {
+                'id': id,
+                'name': 'Categoría $id',
+                'parent_id': false,
+                'color': id == 8 ? 0 : id,
+              },
             {
               'id': 10,
               'name': 'Subcategoría',
               'parent_id': [1, 'Categoría 1'],
+              'color': 8,
             },
           ],
           'products': [
@@ -321,6 +347,11 @@ void main() {
 
       expect(last.hitTestable(), findsOneWidget);
       expect(
+        tester.widget<ChoiceChip>(first).backgroundColor,
+        const Color(0xFFEE2D2D),
+      );
+      expect(tester.widget<ChoiceChip>(last).backgroundColor, isNull);
+      expect(
         tester.getTopLeft(last).dy,
         greaterThan(tester.getTopLeft(first).dy),
       );
@@ -329,10 +360,20 @@ void main() {
       await tester.pumpAndSettle();
       expect(child.hitTestable(), findsOneWidget);
       expect(
+        tester.widget<ChoiceChip>(child).backgroundColor,
+        const Color(0xFF304BE0),
+      );
+      expect(tester.widget<ChoiceChip>(child).labelStyle?.color, Colors.white);
+      expect(
         tester.getTopLeft(child).dy,
         greaterThan(tester.getBottomLeft(last).dy),
       );
       expect(tester.widget<ChoiceChip>(first).selected, isTrue);
+      expect(
+        tester.widget<ChoiceChip>(first).selectedColor,
+        const Color(0xFFEE2D2D),
+      );
+      expect(tester.widget<ChoiceChip>(first).side?.width, 2);
       await tester.tap(first);
       await tester.pumpAndSettle();
       expect(child, findsNothing);

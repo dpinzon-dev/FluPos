@@ -28,10 +28,11 @@ void main() {
             return {'id': 1};
           case 'query':
             final statement = call.arguments['sql'] as String;
-            if (statement == 'PRAGMA user_version')
+            if (statement == 'PRAGMA user_version') {
               return [
                 {'user_version': 9},
               ];
+            }
             if (statement.contains('FROM register')) {
               return [
                 {

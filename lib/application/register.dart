@@ -584,8 +584,9 @@ class Register extends ChangeNotifier {
   void switchOrder(int id) {
     if (saving ||
         requiresSignIn ||
-        !activeOrders.any((order) => order.id == id))
+        !activeOrders.any((order) => order.id == id)) {
       return;
+    }
     activeOrderId = id;
     _ordersChanged();
   }

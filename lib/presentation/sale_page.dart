@@ -1,6 +1,7 @@
 import 'package:flu_pos/presentation/checkout/numeric_keypad.dart';
 import 'package:flutter/material.dart';
 import 'package:flu_pos/domain/pos.dart';
+import 'package:flu_pos/domain/sale_reconciliation.dart';
 import 'package:flu_pos/domain/catalog_navigation.dart';
 import 'package:flu_pos/application/register.dart';
 import 'package:flu_pos/presentation/connection/connection_page.dart';
@@ -29,6 +30,7 @@ class _SalePageState extends State<SalePage> {
   int? category;
   String search = '';
   String ticketSearch = '';
+  bool showReconciliation = false;
   bool editingCartPrice = false;
   final searchController = TextEditingController();
   Register get register => widget.register;
@@ -311,6 +313,9 @@ class _SalePageState extends State<SalePage> {
     final time = DateTime.now();
     final partner = register.customer?['id'] as int?;
     try {
+      final acceptedClosed = register.sessionClosed;
+      if (acceptedClosed && !await confirmClosedSale()) return;
+      if (!mounted) return;
       final quote = register.quote(snapshot, time);
       final payment = await showModalBottomSheet<PosRecord>(
         context: context,
@@ -325,13 +330,29 @@ class _SalePageState extends State<SalePage> {
       );
       if (!mounted || payment == null) return;
       final method = payment['method'] as PosRecord;
-      final order = await register.checkout(
-        snapshot,
-        quote,
-        method,
-        partner,
-        tendered: payment['received'] as double,
-      );
+      Future<PosRecord?> save({required bool withoutSession}) =>
+          register.checkout(
+            snapshot,
+            quote,
+            method,
+            partner,
+            tendered: payment['received'] as double,
+            acceptClosedSession: withoutSession,
+          );
+      PosRecord? order;
+      try {
+        order = await save(withoutSession: acceptedClosed);
+      } on SessionClosed {
+        if (!mounted ||
+            acceptedClosed ||
+            !register.sessionClosed ||
+            catalog.session != snapshot.session ||
+            catalog.config != snapshot.config) {
+          rethrow;
+        }
+        if (!await confirmClosedSale() || !mounted) return;
+        order = await save(withoutSession: true);
+      }
       if (mounted && order != null) {
         setState(() => tab = 2);
         showReceipt(
@@ -340,6 +361,61 @@ class _SalePageState extends State<SalePage> {
           cashPayment: method['type'] == 'cash',
         );
       }
+    } catch (error) {
+      if (mounted) message(error);
+    }
+  }
+
+  Future<bool> confirmClosedSale() async =>
+      await showDialog<bool>(
+        context: context,
+        builder: (dialog) => AlertDialog(
+          title: Text(dialog.tr('Vender sin caja abierta')),
+          content: Text(dialog.tr(Register.closedSaleWarning)),
+          actions: [
+            TextButton(
+              onPressed: () => Navigator.pop(dialog, false),
+              child: Text(dialog.tr('Cancelar')),
+            ),
+            FilledButton(
+              onPressed: () => Navigator.pop(dialog, true),
+              child: Text(dialog.tr('Continuar al cobro')),
+            ),
+          ],
+        ),
+      ) ??
+      false;
+
+  Future<void> reconcileTicket(PosRecord row, {required bool send}) async {
+    final order = row['order'] as PosRecord;
+    final title = send
+        ? 'Agregar a la caja actual'
+        : 'Descartar sincronización';
+    final detail = !send
+        ? 'El ticket quedará en este dispositivo y se descartará su envío a Odoo.'
+        : soldWithoutSession(order)
+        ? 'Se usará la fecha y hora de la compra si todavía es el mismo día.'
+        : 'Odoo registrará la venta con la fecha y hora de la sincronización.';
+    final accepted = await showDialog<bool>(
+      context: context,
+      builder: (dialog) => AlertDialog(
+        title: Text(dialog.tr(title)),
+        content: Text(dialog.tr(detail)),
+        actions: [
+          TextButton(
+            onPressed: () => Navigator.pop(dialog, false),
+            child: Text(dialog.tr('Cancelar')),
+          ),
+          FilledButton(
+            onPressed: () => Navigator.pop(dialog, true),
+            child: Text(dialog.tr(title)),
+          ),
+        ],
+      ),
+    );
+    if (!mounted || accepted != true) return;
+    try {
+      await register.reconcileSale(row['uuid'] as String, send: send);
     } catch (error) {
       if (mounted) message(error);
     }
@@ -471,7 +547,16 @@ class _SalePageState extends State<SalePage> {
       body: Column(
         children: [
           if (register.busy) const LinearProgressIndicator(minHeight: 2),
-          if (register.sessionClosed) warning(const SessionClosed().message),
+          if (register.sessionClosed) warning(Register.closedSaleWarning),
+          if (register.reconciliationOrders.isNotEmpty)
+            warning(
+              'Hay ventas por conciliar. Toca aquí para revisarlas.',
+              onTap: () => setState(() {
+                ticketSearch = '';
+                showReconciliation = true;
+                tab = 2;
+              }),
+            ),
           if (register.localOnly > 0) warning(Register.localOnlyWarning),
           if (register.status != null)
             Padding(
@@ -503,11 +588,12 @@ class _SalePageState extends State<SalePage> {
     );
   }
 
-  Widget warning(String text) {
+  Widget warning(String text, {VoidCallback? onTap}) {
     final colors = Theme.of(context).colorScheme;
     return ColoredBox(
       color: colors.errorContainer,
       child: ListTile(
+        onTap: onTap,
         dense: true,
         leading: Icon(
           Icons.warning_amber_rounded,
@@ -1005,7 +1091,7 @@ class _SalePageState extends State<SalePage> {
           child: Column(
             children: [
               if (error != null) Text(error),
-              if (!register.canSell && !register.sessionClosed)
+              if (!register.canSell)
                 Text(
                   context.tr(
                     'Tu usuario de Odoo no tiene permisos para cobrar.',
@@ -1116,6 +1202,7 @@ class _SalePageState extends State<SalePage> {
   Widget orders() {
     final query = ticketSearch.trim().toLowerCase();
     final matching = register.history.where((row) {
+      if (showReconciliation && !needsReconciliation(row)) return false;
       final order = row['order'] as PosRecord;
       return [
         order['receipt_local_code'],
@@ -1129,6 +1216,7 @@ class _SalePageState extends State<SalePage> {
         Padding(
           padding: const EdgeInsets.fromLTRB(16, 8, 16, 0),
           child: TextFormField(
+            key: ValueKey(showReconciliation),
             initialValue: ticketSearch,
             onChanged: (value) => setState(() => ticketSearch = value),
             decoration: InputDecoration(
@@ -1137,6 +1225,12 @@ class _SalePageState extends State<SalePage> {
             ),
           ),
         ),
+        if (showReconciliation || register.reconciliationOrders.isNotEmpty)
+          FilterChip(
+            label: Text(context.tr('Por conciliar')),
+            selected: showReconciliation,
+            onSelected: (value) => setState(() => showReconciliation = value),
+          ),
         Padding(
           padding: const EdgeInsets.fromLTRB(16, 8, 16, 8),
           child: Row(
@@ -1178,7 +1272,9 @@ class _SalePageState extends State<SalePage> {
               ? Center(
                   child: Text(
                     context.tr(
-                      query.isEmpty
+                      query.isEmpty && showReconciliation
+                          ? 'No hay ventas por conciliar.'
+                          : query.isEmpty
                           ? 'Todavía no hay ventas.'
                           : 'No hay tickets locales que coincidan.',
                     ),
@@ -1195,9 +1291,13 @@ class _SalePageState extends State<SalePage> {
                         ? order['pos_reference'] as String
                         : row['remote'] as String?;
                     final localCode = order['receipt_local_code'] as String;
+                    final reconcile = needsReconciliation(row);
                     final state = row['remote'] != null
                         ? 'Sincronizado'
-                        : row['blocked'] == 2
+                        : reconcile
+                        ? 'Por conciliar'
+                        : row['blocked'] == reconciliationDiscarded ||
+                              row['blocked'] == 2
                         ? 'Sin sincronizar · Solo local'
                         : row['blocked'] == 1
                         ? 'Revisar'
@@ -1217,6 +1317,26 @@ class _SalePageState extends State<SalePage> {
                           '${remoteCode != null ? '\n$localCode' : ''}',
                         ),
                         children: [
+                          if (reconcile) ...[
+                            TextButton.icon(
+                              onPressed: register.busy || register.sessionClosed
+                                  ? null
+                                  : () => reconcileTicket(row, send: true),
+                              icon: const Icon(Icons.move_to_inbox_outlined),
+                              label: Text(
+                                context.tr('Agregar a la caja actual'),
+                              ),
+                            ),
+                            TextButton.icon(
+                              onPressed: register.busy
+                                  ? null
+                                  : () => reconcileTicket(row, send: false),
+                              icon: const Icon(Icons.block_outlined),
+                              label: Text(
+                                context.tr('Descartar sincronización'),
+                              ),
+                            ),
+                          ],
                           TextButton.icon(
                             onPressed: () => showReceipt(
                               order,
@@ -1225,7 +1345,9 @@ class _SalePageState extends State<SalePage> {
                             icon: const Icon(Icons.receipt_long_outlined),
                             label: Text(context.tr('Ver e imprimir recibo')),
                           ),
-                          if (row['blocked'] != 2 &&
+                          if (!reconcile &&
+                              row['blocked'] != reconciliationDiscarded &&
+                              row['blocked'] != 2 &&
                               number(order['amount_paid']) > 0)
                             TextButton.icon(
                               onPressed: () => Navigator.of(context).push(

@@ -195,6 +195,24 @@ class PricePermissionOdoo extends Odoo {
 }
 
 void main() {
+  test('Odoo no recibe ventas hechas sin caja en días anteriores', () async {
+    final odoo = ClosingOdoo('opened');
+    addTearDown(odoo.close);
+    final yesterday = DateTime.now().subtract(const Duration(days: 2));
+    final order = {
+      'uuid': 'venta-sin-caja',
+      'session_id': 51,
+      'company_id': 1,
+      'date_order': odooDate(yesterday),
+      'receipt_sold_without_session': true,
+    };
+    await expectLater(
+      odoo.send(order, 1, 1),
+      throwsA(isA<SaleReconciliationExpired>()),
+    );
+    expect(odoo.writes, isEmpty);
+  });
+
   test('los índices de color coinciden con la paleta de Odoo 19', () {
     expect(List.generate(12, categoryColor), const [
       null,
@@ -835,7 +853,7 @@ void main() {
       expect(register.pending, 1);
       expect(register.localOnly, 1);
       register.catalog = Catalog({...fixture.data, 'session_closed': true});
-      expect(register.canSell, false);
+      expect(register.canSell, true);
     },
   );
 

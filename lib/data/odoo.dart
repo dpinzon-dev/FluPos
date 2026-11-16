@@ -3,6 +3,7 @@ import 'dart:convert';
 import 'dart:io';
 
 import 'package:flu_pos/domain/pos.dart';
+import 'package:flu_pos/domain/sale_reconciliation.dart';
 
 class OdooError implements Exception {
   const OdooError(this.message, [this.status]);
@@ -25,6 +26,11 @@ class SessionClosed extends OdooError {
 class SessionGuardRequired extends OdooError {
   const SessionGuardRequired()
     : super('Instala FluPos Session Guard en Odoo para sincronizar ventas.');
+}
+
+class SaleReconciliationExpired extends OdooError {
+  const SaleReconciliationExpired()
+    : super('La venta sin caja pertenece a otro día.');
 }
 
 class Odoo {
@@ -1006,6 +1012,9 @@ class Odoo {
         search('pos.order', fields, domain: domain, context: context);
     var matches = await findOrder();
     if (matches.isEmpty) {
+      if (reconciliationExpired(order, DateTime.now())) {
+        throw const SaleReconciliationExpired();
+      }
       if (state != 'opened') throw const SessionClosed();
       if (reviewOnly) return null;
       if (order['flu_refund_of'] case final int original) {
@@ -1044,6 +1053,8 @@ class Odoo {
             ..remove('receipt_remote_name')
             ..remove('receipt_customer')
             ..remove('receipt_cashier')
+            ..remove('receipt_original_date')
+            ..remove('receipt_sold_without_session')
             ..remove('receipt_product_units');
       try {
         await call('pos.order', 'sync_flupos_order', {

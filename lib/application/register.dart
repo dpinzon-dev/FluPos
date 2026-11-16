@@ -12,6 +12,7 @@ import 'package:uuid/uuid.dart';
 import 'package:flu_pos/data/odoo.dart';
 import 'package:flu_pos/data/register_database.dart';
 import 'package:flu_pos/domain/pos.dart';
+import 'package:flu_pos/domain/sale_reconciliation.dart';
 
 class Register extends ChangeNotifier {
   static const _secrets = FlutterSecureStorage();
@@ -112,12 +113,26 @@ class Register extends ChangeNotifier {
   }
 
   int get pending => history
-      .where((row) => row['remote'] == null && row['blocked'] != 2)
+      .where(
+        (row) =>
+            row['remote'] == null &&
+            row['blocked'] != 2 &&
+            row['blocked'] != reconciliationDiscarded,
+      )
       .length;
-  int get localOnly => history.where((row) => row['blocked'] == 2).length;
+  int get localOnly => history
+      .where(
+        (row) =>
+            row['blocked'] == reconciliationDiscarded ||
+            (row['blocked'] == 2 && !needsReconciliation(row)),
+      )
+      .length;
+  List<PosRecord> get reconciliationOrders =>
+      history.where(needsReconciliation).toList();
   bool get sessionClosed => catalog?.data['session_closed'] == true;
-  bool get canSell =>
-      !requiresSignIn && !sessionClosed && catalog?.data['can_sell'] != false;
+  bool get canSell => !requiresSignIn && catalog?.data['can_sell'] != false;
+  static const closedSaleWarning =
+      'Estás vendiendo sin caja abierta. Guarda la venta y autoriza su envío al abrir una caja ese mismo día.';
   static const localOnlyWarning =
       'Hay ventas que quedaron solo en este dispositivo. Antes de cerrar la próxima caja, verifica que todas estén sincronizadas.';
 
@@ -252,7 +267,14 @@ class Register extends ChangeNotifier {
       where: 'uuid = ?',
       whereArgs: [uuid],
     );
-    if (updated.isEmpty || updated.single['blocked'] == 2) return order;
+    if (updated.isEmpty ||
+        [
+          2,
+          reconciliationPending,
+          reconciliationDiscarded,
+        ].contains(updated.single['blocked'])) {
+      return order;
+    }
     if (updated.single['remote'] != null) {
       return {
         ...order,
@@ -639,8 +661,9 @@ class Register extends ChangeNotifier {
   Future<void> _enqueue(
     DatabaseExecutor db,
     Catalog current,
-    PosRecord order,
-  ) async {
+    PosRecord order, {
+    int blocked = 0,
+  }) async {
     final date = order['date_order'] as String;
     final sequence = await db.insert('outbox', {
       'scope': _scope,
@@ -648,6 +671,7 @@ class Register extends ChangeNotifier {
       'uuid': order['uuid'],
       'date': date,
       'payload': jsonEncode(order),
+      'blocked': blocked,
     });
     order['receipt_local_code'] = localTicketCode(
       date,
@@ -819,6 +843,7 @@ class Register extends ChangeNotifier {
     PosRecord method,
     int? partner, {
     double? tendered,
+    bool acceptClosedSession = false,
   }) async {
     if (saving || activeOrder.isEmpty) return null;
     if (requiresSignIn) throw const OdooSignInRequired();
@@ -827,7 +852,7 @@ class Register extends ChangeNotifier {
     notifyListeners();
     late final PosRecord order;
     try {
-      if (sessionClosed || catalog!.session != snapshot.session) {
+      if (catalog!.session != snapshot.session) {
         throw const SessionClosed();
       }
       if (!canSell) {
@@ -836,14 +861,13 @@ class Register extends ChangeNotifier {
         );
       }
       final odoo = _odoo;
-      if (odoo != null) {
+      if (odoo != null && !sessionClosed) {
         try {
           final state = await odoo
               .sessionState(snapshot.session, snapshot.config, snapshot.company)
               .timeout(const Duration(milliseconds: 650));
           if (state != 'opened') {
             await _setSessionClosed(snapshot, true);
-            throw const SessionClosed();
           }
         } on SocketException {
           connected = false;
@@ -855,11 +879,12 @@ class Register extends ChangeNotifier {
         await verifyPricePermission(snapshot, allowOffline: true);
       }
       if (requiresSignIn) throw const OdooSignInRequired();
-      if (sessionClosed ||
-          catalog!.session != snapshot.session ||
+      if (catalog!.session != snapshot.session ||
           catalog!.config != snapshot.config) {
         throw const SessionClosed();
       }
+      final withoutSession = sessionClosed;
+      if (withoutSession && !acceptClosedSession) throw const SessionClosed();
       order = paidOrder(
         catalog: snapshot,
         quote: quote,
@@ -870,6 +895,11 @@ class Register extends ChangeNotifier {
         tendered: tendered,
       );
       order['receipt_method'] = method['name'];
+      if (withoutSession) {
+        order['session_id'] = 0;
+        order['receipt_sold_without_session'] = true;
+      }
+      final blocked = withoutSession ? reconciliationPending : 0;
       if (partner != null) {
         order['receipt_customer'] = snapshot.customers
             .where((row) => row['id'] == partner)
@@ -889,7 +919,7 @@ class Register extends ChangeNotifier {
       final replacement = ActiveOrder(activeOrders.last.id + 1);
       next.add(replacement);
       await _db.transaction((transaction) async {
-        await _enqueue(transaction, snapshot, order);
+        await _enqueue(transaction, snapshot, order, blocked: blocked);
         await _saveActiveOrders(
           transaction,
           snapshot.config,
@@ -904,7 +934,7 @@ class Register extends ChangeNotifier {
           'uuid': order['uuid'],
           'date': order['date_order'],
           'config': snapshot.config,
-          'blocked': 0,
+          'blocked': blocked,
           'order': order,
         },
         ...history,
@@ -912,6 +942,10 @@ class Register extends ChangeNotifier {
     } finally {
       saving = false;
       notifyListeners();
+    }
+    if (soldWithoutSession(order)) {
+      unawaited(sync());
+      return order;
     }
     final uuid = order['uuid'] as String;
     final alreadyRunning = _syncInProgress;
@@ -958,6 +992,136 @@ class Register extends ChangeNotifier {
     return _syncInProgress = job.whenComplete(() => _syncInProgress = null);
   }
 
+  Future<void> reconcileSale(String uuid, {required bool send}) async {
+    if (requiresSignIn) throw const OdooSignInRequired();
+    if (busy || saving) {
+      throw const OdooError('Espera a que termine la operación.');
+    }
+    final snapshot = catalog!;
+    final row = reconciliationOrders
+        .where((row) => row['uuid'] == uuid)
+        .firstOrNull;
+    if (row == null) return;
+    final order = row['order'] as PosRecord;
+    var queued = false;
+    busy = true;
+    notifyListeners();
+    try {
+      if (!send || reconciliationExpired(order, DateTime.now())) {
+        await _discardReconciliation(uuid, expired: send);
+        return;
+      }
+      if (order['company_id'] != snapshot.company) {
+        throw const OdooError('La venta pertenece a otra compañía.');
+      }
+      final odoo = _odoo;
+      if (odoo == null || sessionClosed || snapshot.session == 0) {
+        throw const OdooError(
+          'Abre la caja actual en Odoo para conciliar ventas.',
+        );
+      }
+      if (await odoo.sessionState(
+            snapshot.session,
+            snapshot.config,
+            snapshot.company,
+          ) !=
+          'opened') {
+        await _setSessionClosed(snapshot, true);
+        throw const OdooError(
+          'Abre la caja actual en Odoo para conciliar ventas.',
+        );
+      }
+      if (order['session_id'] != 0) {
+        // Recover a sale whose previous response was lost before changing its session.
+        final remote = await odoo.send(
+          order,
+          snapshot.config,
+          snapshot.precision,
+          reviewOnly: true,
+          knownSessionState: 'opened',
+        );
+        if (remote != null) {
+          await _recordSyncedSale(order, remote);
+          return;
+        }
+      }
+      final now = DateTime.now();
+      if (reconciliationExpired(order, now)) {
+        await _discardReconciliation(uuid, expired: true);
+        return;
+      }
+      final methods = snapshot.methods.map((method) => method['id']).toSet();
+      if ((order['payment_ids'] as List).any(
+        (payment) => !methods.contains(payment[2]['payment_method_id']),
+      )) {
+        throw const OdooError(
+          'La caja actual no admite el método de pago de esta venta.',
+        );
+      }
+      final updated = reconcileOrder(order, snapshot.session, now);
+      if (requiresSignIn) throw const OdooSignInRequired();
+      await _db.update(
+        'outbox',
+        {'blocked': 0, 'error': null, 'payload': jsonEncode(updated)},
+        where:
+            'uuid = ? AND scope = ? AND remote IS NULL AND blocked IN (2, ?)',
+        whereArgs: [uuid, _scope, reconciliationPending],
+      );
+      queued = true;
+    } on SaleReconciliationExpired {
+      await _discardReconciliation(uuid, expired: true);
+    } finally {
+      try {
+        await _loadHistory();
+      } finally {
+        busy = false;
+        notifyListeners();
+      }
+    }
+    if (queued) await sync(preferredUuid: uuid);
+  }
+
+  Future<void> _discardReconciliation(
+    String uuid, {
+    required bool expired,
+  }) async {
+    await _db.update(
+      'outbox',
+      {
+        'blocked': reconciliationDiscarded,
+        'error': expired
+            ? 'La venta sin caja pertenece a otro día.'
+            : 'Se descartó la sincronización. El ticket queda en este dispositivo.',
+      },
+      where: 'uuid = ? AND scope = ? AND remote IS NULL',
+      whereArgs: [uuid, _scope],
+    );
+  }
+
+  Future<void> _recordSyncedSale(PosRecord order, PosRecord remote) async {
+    final saved = {
+      ...order,
+      'pos_reference': remote['pos_reference'],
+      'receipt_remote_name': remote['name'],
+      'user_id': remote['user_id'],
+    };
+    await _db.update(
+      'outbox',
+      {
+        'remote': remote['name'],
+        'error': null,
+        'blocked': 0,
+        'payload': jsonEncode(saved),
+      },
+      where: 'uuid = ? AND scope = ?',
+      whereArgs: [order['uuid'], _scope],
+    );
+    final waiter = _printingTickets[order['uuid']];
+    if (waiter != null && !waiter.isCompleted) waiter.complete(saved);
+    connected = true;
+    status = 'Ventas sincronizadas';
+  }
+
   Future<void> _runSync({
     required bool refresh,
     required bool retry,
@@ -972,6 +1136,11 @@ class Register extends ChangeNotifier {
     busy = true;
     notifyListeners();
     try {
+      for (final row in reconciliationOrders) {
+        if (reconciliationExpired(row['order'] as PosRecord, DateTime.now())) {
+          await _discardReconciliation(row['uuid'] as String, expired: true);
+        }
+      }
       final checkSession =
           catalogEvent == null ||
           catalogEvent['session'] == true ||
@@ -1018,26 +1187,9 @@ class Register extends ChangeNotifier {
                 : null,
           );
           if (remote == null) continue;
-          final saved = {
-            ...order,
-            'pos_reference': remote['pos_reference'],
-            'receipt_remote_name': remote['name'],
-            'user_id': remote['user_id'],
-          };
-          await _db.update(
-            'outbox',
-            {
-              'remote': remote['name'],
-              'error': null,
-              'payload': jsonEncode(saved),
-            },
-            where: 'uuid = ?',
-            whereArgs: [row['uuid']],
-          );
-          final waiter = _printingTickets[order['uuid']];
-          if (waiter != null && !waiter.isCompleted) waiter.complete(saved);
-          connected = true;
-          status = 'Ventas sincronizadas';
+          await _recordSyncedSale(order, remote);
+        } on SaleReconciliationExpired {
+          await _discardReconciliation(row['uuid'] as String, expired: true);
         } on SessionClosed {
           final original = order['session_id'] as int;
           final originalState = await odoo.sessionState(
@@ -1051,7 +1203,13 @@ class Register extends ChangeNotifier {
           if (originalState != 'closed') continue;
           await _db.update(
             'outbox',
-            {'error': localOnlyWarning, 'blocked': 2},
+            order['flu_refund_of'] != null
+                ? {'error': localOnlyWarning, 'blocked': 2}
+                : {
+                    'error':
+                        'La caja original cerró. Concilia la venta para enviarla.',
+                    'blocked': reconciliationPending,
+                  },
             where: 'uuid = ?',
             whereArgs: [row['uuid']],
           );

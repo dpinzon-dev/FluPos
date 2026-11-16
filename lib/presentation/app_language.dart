@@ -10,6 +10,34 @@ extension AppLanguage on BuildContext {
 
 const _translations = {
   'en': {
+    'Estás vendiendo sin caja abierta. Guarda la venta y autoriza su envío al abrir una caja ese mismo día.':
+        'You are selling without an open register. Save the sale and approve its upload when a register opens on the same day.',
+    'Vender sin caja abierta': 'Sell without an open register',
+    'Continuar al cobro': 'Continue to payment',
+    'Hay ventas por conciliar. Toca aquí para revisarlas.':
+        'Some sales need reconciliation. Tap to review them.',
+    'Por conciliar': 'Awaiting reconciliation',
+    'No hay ventas por conciliar.': 'No sales need reconciliation.',
+    'La venta pertenece a otra compañía.':
+        'The sale belongs to a different company.',
+    'La caja actual no admite el método de pago de esta venta.':
+        'The current register does not support this sale’s payment method.',
+    'Agregar a la caja actual': 'Add to the current register',
+    'Descartar sincronización': 'Discard upload',
+    'Abre la caja actual en Odoo para conciliar ventas.':
+        'Open the current register in Odoo to reconcile sales.',
+    'Se usará la fecha y hora de la compra si todavía es el mismo día.':
+        'The sale keeps its original date and time if it is still the same day.',
+    'Odoo registrará la venta con la fecha y hora de la sincronización.':
+        'Odoo will record the date and time of synchronization.',
+    'El ticket quedará en este dispositivo y se descartará su envío a Odoo.':
+        'The ticket will stay on this device and its upload will be discarded.',
+    'Se descartó la sincronización. El ticket queda en este dispositivo.':
+        'The upload was discarded. The ticket stays on this device.',
+    'La venta sin caja pertenece a otro día.':
+        'The sale without an open register belongs to a different day.',
+    'La caja original cerró. Concilia la venta para enviarla.':
+        'The original register closed. Reconcile the sale to upload it.',
     'Recibo enviado a la impresora.': 'Receipt sent to the printer.',
     'Hora de consulta de caja': 'Register check time',
     'Hora de Colombia': 'Colombia time',

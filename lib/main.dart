@@ -36,26 +36,46 @@ class _FluPosState extends State<FluPos> with WidgetsBindingObserver {
 
   final register = Register();
   late final Future<void> ready = register.open();
+  Timer? _authTimer;
 
   @override
   void initState() {
     super.initState();
     WidgetsBinding.instance.addObserver(this);
+    _startAuthTimer();
+  }
+
+  void _startAuthTimer() {
+    _authTimer?.cancel();
+    _authTimer = Timer.periodic(const Duration(minutes: 5), (_) {
+      unawaited(_checkAuthentication());
+    });
+  }
+
+  Future<void> _checkAuthentication({bool syncOnResume = false}) async {
+    try {
+      await ready;
+    } catch (_) {
+      return;
+    }
+    if (!mounted) return;
+    await register.checkAuthentication();
+    if (mounted && syncOnResume) await register.sync();
   }
 
   @override
   void didChangeAppLifecycleState(AppLifecycleState state) {
     if (state == AppLifecycleState.resumed) {
-      unawaited(
-        ready.then<void>((_) async {
-          if (mounted) await register.sync();
-        }, onError: (Object _) {}),
-      );
+      _startAuthTimer();
+      unawaited(_checkAuthentication(syncOnResume: true));
+    } else {
+      _authTimer?.cancel();
     }
   }
 
   @override
   void dispose() {
+    _authTimer?.cancel();
     WidgetsBinding.instance.removeObserver(this);
     register.dispose();
     super.dispose();
@@ -65,6 +85,7 @@ class _FluPosState extends State<FluPos> with WidgetsBindingObserver {
   Widget build(BuildContext context) => ListenableBuilder(
     listenable: register,
     builder: (context, _) => MaterialApp(
+      key: ValueKey(register.requiresSignIn),
       locale: Locale(register.language),
       supportedLocales: appLanguages.keys.map(Locale.new),
       localizationsDelegates: GlobalMaterialLocalizations.delegates,
@@ -105,7 +126,8 @@ class _FluPosState extends State<FluPos> with WidgetsBindingObserver {
           }
           return ListenableBuilder(
             listenable: register,
-            builder: (context, _) => register.catalog == null
+            builder: (context, _) =>
+                register.catalog == null || register.requiresSignIn
                 ? ConnectionPage(register: register)
                 : SalePage(register: register),
           );

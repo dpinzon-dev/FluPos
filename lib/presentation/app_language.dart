@@ -217,7 +217,11 @@ const _translations = {
     'Hay ventas que requieren revisión': 'Some sales need review',
     'Sin conexión con Odoo': 'Offline from Odoo',
     'Odoo no respondió a tiempo': 'Odoo did not respond in time',
-    'Vuelve a iniciar sesión para sincronizar': 'Sign in again to sync',
+    'Vuelve a iniciar sesión en Odoo para continuar.':
+        'Sign in to Odoo again to continue.',
+    'Tu usuario de Odoo no tiene permiso para esta operación.':
+        'Your Odoo user does not have permission for this operation.',
+    'Cambiar de cuenta o servidor': 'Change account or server',
     'Cobrado {amount}': 'Paid {amount}',
     'Arrastra el marco para mover la zona de escaneo':
         'Drag the frame to move the scan area',

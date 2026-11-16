@@ -122,7 +122,15 @@ class _ConnectionPageState extends State<ConnectionPage> {
       password.clear();
       final choices = await widget.register.authenticate(odoo);
       final current = widget.register.catalog;
+      final reconnecting = widget.register.requiresSignIn;
       if (!mounted) return;
+      if (reconnecting &&
+          current != null &&
+          choices.any((choice) => choice['id'] == current.config)) {
+        await widget.register.configure(odoo, current.config);
+        adopted = true;
+        return;
+      }
       final selected = await showModalBottomSheet<int>(
         context: context,
         showDragHandle: true,
@@ -159,12 +167,23 @@ class _ConnectionPageState extends State<ConnectionPage> {
       if (selected == null || !mounted) return;
       await widget.register.configure(odoo, selected);
       adopted = true;
-      if (current != null && mounted) Navigator.pop(context);
+      if (current != null && !reconnecting && mounted) Navigator.pop(context);
     } catch (e) {
       if (mounted) setState(() => error = e.toString());
     } finally {
       connection?.close();
       if (!adopted) await odoo?.revokeAndClose();
+      if (mounted) setState(() => waiting = false);
+    }
+  }
+
+  Future<void> switchAccount() async {
+    setState(() => waiting = true);
+    try {
+      await widget.register.signOut();
+    } catch (e) {
+      if (mounted) setState(() => error = e.toString());
+    } finally {
       if (mounted) setState(() => waiting = false);
     }
   }
@@ -196,7 +215,9 @@ class _ConnectionPageState extends State<ConnectionPage> {
               const SizedBox(height: 8),
               Text(
                 context.tr(
-                  'Conecta una caja de Odoo para descargar el catálogo.',
+                  widget.register.requiresSignIn
+                      ? 'Vuelve a iniciar sesión en Odoo para continuar.'
+                      : 'Conecta una caja de Odoo para descargar el catálogo.',
                 ),
                 textAlign: TextAlign.center,
               ),
@@ -272,6 +293,11 @@ class _ConnectionPageState extends State<ConnectionPage> {
                   context.tr(waiting ? 'Conectando…' : 'Iniciar sesión'),
                 ),
               ),
+              if (widget.register.requiresSignIn)
+                TextButton(
+                  onPressed: waiting ? null : switchAccount,
+                  child: Text(context.tr('Cambiar de cuenta o servidor')),
+                ),
             ],
           ),
         ),

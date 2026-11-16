@@ -12,6 +12,11 @@ class OdooError implements Exception {
   String toString() => message;
 }
 
+class OdooSignInRequired extends OdooError {
+  const OdooSignInRequired()
+    : super('Vuelve a iniciar sesión en Odoo para continuar.', 401);
+}
+
 class SessionClosed extends OdooError {
   const SessionClosed()
     : super('La caja está cerrada. Abre una sesión en Odoo para vender.');
@@ -55,6 +60,7 @@ class Odoo {
   final String url;
   final String database;
   final String key;
+  void Function()? onSignInRequired;
   final _http = HttpClient()..connectionTimeout = const Duration(seconds: 6);
 
   Future<dynamic> call(
@@ -78,10 +84,14 @@ class Odoo {
         .transform(utf8.decoder)
         .join()
         .timeout(const Duration(seconds: 15));
-    if (response.statusCode == 401 || response.statusCode == 403) {
-      throw OdooError(
-        'Vuelve a iniciar sesión o revisa tus permisos en Odoo.',
-        response.statusCode,
+    if (response.statusCode == 401) {
+      onSignInRequired?.call();
+      throw const OdooSignInRequired();
+    }
+    if (response.statusCode == 403) {
+      throw const OdooError(
+        'Tu usuario de Odoo no tiene permiso para esta operación.',
+        403,
       );
     }
     if (response.statusCode != 200) {

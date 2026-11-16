@@ -20,6 +20,10 @@ class Register extends ChangeNotifier {
   Catalog? catalog;
   PosRecord? profile;
   Odoo? _odoo;
+  bool _requiresSignIn = false;
+  bool get requiresSignIn => _requiresSignIn;
+  Future<void>? _forgetInvalidKey;
+  bool _savingCredentials = false;
   List<PosRecord> history = [];
   List<ActiveOrder> activeOrders = [ActiveOrder(1)];
   int activeOrderId = 1;
@@ -112,7 +116,8 @@ class Register extends ChangeNotifier {
       .length;
   int get localOnly => history.where((row) => row['blocked'] == 2).length;
   bool get sessionClosed => catalog?.data['session_closed'] == true;
-  bool get canSell => !sessionClosed && catalog?.data['can_sell'] != false;
+  bool get canSell =>
+      !requiresSignIn && !sessionClosed && catalog?.data['can_sell'] != false;
   static const localOnlyWarning =
       'Hay ventas que quedaron solo en este dispositivo. Antes de cerrar la próxima caja, verifica que todas estén sincronizadas.';
 
@@ -147,18 +152,57 @@ class Register extends ChangeNotifier {
       try {
         key = await _secrets.read(key: 'odoo_key');
       } on PlatformException {
-        status = 'Vuelve a iniciar sesión para sincronizar';
+        // A missing or inaccessible key is handled on the sign-in screen.
       }
-      if (key != null) {
-        _odoo = Odoo(profile!['url'] as String, profile!['db'] as String, key);
+      if (key != null && key.isNotEmpty) {
+        _adoptOdoo(
+          Odoo(profile!['url'] as String, profile!['db'] as String, key),
+        );
       } else {
-        status = 'Vuelve a iniciar sesión para sincronizar';
+        _requiresSignIn = true;
       }
     }
     await _loadHistory();
     await _loadActiveOrders();
+    await checkAuthentication();
     unawaited(sync());
     _startCatalogListener();
+  }
+
+  void _adoptOdoo(Odoo odoo) {
+    _odoo = odoo;
+    _requiresSignIn = false;
+    odoo.onSignInRequired = () => _requireSignIn(odoo);
+  }
+
+  void _requireSignIn(Odoo odoo) {
+    if (!identical(odoo, _odoo) || requiresSignIn || _savingCredentials) return;
+    _requiresSignIn = true;
+    connected = false;
+    _catalogListener++;
+    _forgetInvalidKey = _deleteInvalidKey();
+    notifyListeners();
+  }
+
+  Future<void> _deleteInvalidKey() async {
+    try {
+      await _secrets.delete(key: 'odoo_key');
+    } on Exception {
+      // The current app stays locked and the next launch validates the key again.
+    }
+  }
+
+  Future<void> checkAuthentication() async {
+    final odoo = _odoo;
+    if (odoo == null || requiresSignIn) return;
+    try {
+      final uid = await odoo.identity().timeout(const Duration(seconds: 2));
+      if (uid != profile?['uid']) _requireSignIn(odoo);
+    } on OdooSignInRequired {
+      _requireSignIn(odoo);
+    } on Exception {
+      // A server or network failure is not evidence of an invalid login.
+    }
   }
 
   Future<List<PosRecord>> authenticate(Odoo odoo) async {
@@ -384,6 +428,7 @@ class Register extends ChangeNotifier {
   Future<void> configure(Odoo odoo, int config) async {
     if (busy) throw const OdooError('Espera a que termine la sincronización.');
     final switching = catalog != null && catalog!.config != config;
+    final reconnecting = requiresSignIn;
     if (switching && (pending > 0 || saving)) {
       throw const OdooError(
         'Sincroniza los pedidos pendientes antes de cambiar de caja.',
@@ -413,12 +458,15 @@ class Register extends ChangeNotifier {
         'db': odoo.database,
         'managed_key': true,
       };
+      _savingCredentials = true;
+      await _forgetInvalidKey;
       await _secrets.write(key: 'odoo_key', value: odoo.key);
       await _cache(next, fresh);
       if (switching || current == null) await _loadActiveOrders();
       await _loadHistory();
       final previous = _odoo;
-      _odoo = odoo;
+      _adoptOdoo(odoo);
+      _forgetInvalidKey = null;
       if (previous != null &&
           current?['managed_key'] == true &&
           previous.key != odoo.key) {
@@ -429,10 +477,12 @@ class Register extends ChangeNotifier {
       connected = true;
       status = 'Catálogo actualizado';
     } finally {
+      _savingCredentials = false;
       busy = false;
       notifyListeners();
     }
     _startCatalogListener();
+    if (reconnecting) unawaited(sync());
   }
 
   Future<void> _cache(PosRecord next, Catalog fresh) async {
@@ -457,12 +507,14 @@ class Register extends ChangeNotifier {
     try {
       await _db.delete('register', where: 'id = ?', whereArgs: [1]);
       try {
+        await _forgetInvalidKey;
         await _secrets.delete(key: 'odoo_key');
       } finally {
         final previous = _odoo;
         final managed = profile?['managed_key'] == true;
         _catalogListener++;
         _odoo = null;
+        _requiresSignIn = false;
         profile = null;
         catalog = null;
         connected = false;
@@ -530,20 +582,23 @@ class Register extends ChangeNotifier {
   }
 
   void switchOrder(int id) {
-    if (saving || !activeOrders.any((order) => order.id == id)) return;
+    if (saving ||
+        requiresSignIn ||
+        !activeOrders.any((order) => order.id == id))
+      return;
     activeOrderId = id;
     _ordersChanged();
   }
 
   void newOrder() {
-    if (saving) return;
+    if (saving || requiresSignIn) return;
     final id = activeOrders.last.id + 1;
     activeOrders.add(ActiveOrder(id));
     switchOrder(id);
   }
 
   void discardOrder(int id) {
-    if (saving) return;
+    if (saving || requiresSignIn) return;
     activeOrders.removeWhere((order) => order.id == id);
     if (activeOrders.isEmpty) activeOrders.add(ActiveOrder(id + 1));
     if (activeOrderId == id) activeOrderId = activeOrders.first.id;
@@ -551,7 +606,7 @@ class Register extends ChangeNotifier {
   }
 
   void setWeight(int id, double weight) {
-    if (saving || !weight.isFinite || weight <= 0) return;
+    if (saving || requiresSignIn || !weight.isFinite || weight <= 0) return;
     cart[id] = weight;
     _ordersChanged();
   }
@@ -607,7 +662,7 @@ class Register extends ChangeNotifier {
   }
 
   void quantity(int id, int delta) {
-    if (saving) return;
+    if (saving || requiresSignIn) return;
     final quantity = (cart[id] ?? 0) + delta;
     if (quantity < 1) return;
     cart[id] = quantity;
@@ -615,7 +670,7 @@ class Register extends ChangeNotifier {
   }
 
   void removeProduct(int id) {
-    if (saving) return;
+    if (saving || requiresSignIn) return;
     cart.remove(id);
     activeOrder.scannedProducts.remove(id);
     activeOrder.manualPrices.remove(id);
@@ -664,13 +719,13 @@ class Register extends ChangeNotifier {
   }
 
   void removeQuickItem(QuickSaleLine item) {
-    if (saving) return;
+    if (saving || requiresSignIn) return;
     quickItems.remove(item);
     _ordersChanged();
   }
 
   void quickQuantity(QuickSaleLine item, int delta) {
-    if (saving || item.quantity + delta < 1) return;
+    if (saving || requiresSignIn || item.quantity + delta < 1) return;
     final index = quickItems.indexOf(item);
     if (index == -1) return;
     quickItems[index] = QuickSaleLine(
@@ -752,7 +807,7 @@ class Register extends ChangeNotifier {
   }
 
   void selectCustomer(PosRecord? row) {
-    if (saving) return;
+    if (saving || requiresSignIn) return;
     activeOrder.customerId = row?['id'] as int?;
     _ordersChanged();
   }
@@ -765,6 +820,7 @@ class Register extends ChangeNotifier {
     double? tendered,
   }) async {
     if (saving || activeOrder.isEmpty) return null;
+    if (requiresSignIn) throw const OdooSignInRequired();
     final soldAt = DateTime.now();
     saving = true;
     notifyListeners();
@@ -797,6 +853,7 @@ class Register extends ChangeNotifier {
       if (quote.lines.any((line) => line['price_type'] == 'manual')) {
         await verifyPricePermission(snapshot, allowOffline: true);
       }
+      if (requiresSignIn) throw const OdooSignInRequired();
       if (sessionClosed ||
           catalog!.session != snapshot.session ||
           catalog!.config != snapshot.config) {
@@ -908,7 +965,7 @@ class Register extends ChangeNotifier {
   }) async {
     final odoo = _odoo;
     final current = catalog;
-    if (odoo == null || current == null || busy) {
+    if (odoo == null || current == null || busy || requiresSignIn) {
       return;
     }
     busy = true;
@@ -925,6 +982,7 @@ class Register extends ChangeNotifier {
               current.company,
             )
           : (sessionClosed ? 'closed' : 'opened');
+      if (requiresSignIn) return;
       connected = true;
       await _setSessionClosed(current, state != 'opened');
       if (retry) {
@@ -946,6 +1004,7 @@ class Register extends ChangeNotifier {
       if (preferred > 0) queue.insert(0, queue.removeAt(preferred));
       var guardMissing = false;
       for (final row in queue) {
+        if (requiresSignIn) return;
         final order = jsonDecode(row['payload'] as String) as PosRecord;
         try {
           final remote = await odoo.send(
@@ -1078,7 +1137,7 @@ class Register extends ChangeNotifier {
       connected = false;
       status = 'Odoo no respondió a tiempo';
     } catch (error) {
-      connected = false;
+      connected = error is OdooError && error.status == 403;
       status = error.toString();
     } finally {
       try {
@@ -1093,7 +1152,9 @@ class Register extends ChangeNotifier {
   void _startCatalogListener() {
     final listener = ++_catalogListener;
     final odoo = _odoo;
-    if (odoo != null) unawaited(_listenToCatalog(odoo, listener));
+    if (odoo != null && !requiresSignIn) {
+      unawaited(_listenToCatalog(odoo, listener));
+    }
   }
 
   Future<void> _listenToCatalog(Odoo odoo, int listener) async {
@@ -1127,7 +1188,7 @@ class Register extends ChangeNotifier {
         if (listener != _catalogListener) return;
         checkOnReconnect = true;
         if (error.status == 401 || error.status == 403) {
-          connected = false;
+          connected = error.status == 403;
           status = error.message;
           notifyListeners();
           return;
@@ -1159,7 +1220,9 @@ class Register extends ChangeNotifier {
   @override
   void dispose() {
     _catalogListener++;
+    _odoo?.onSignInRequired = null;
     _odoo?.close();
+    _odoo = null;
     super.dispose();
   }
 }

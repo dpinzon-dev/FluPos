@@ -24,6 +24,16 @@ const _translations = {
         'The current register does not support this sale’s payment method.',
     'Agregar a la caja actual': 'Add to the current register',
     'Descartar sincronización': 'Discard upload',
+    'Envíos pendientes': 'Pending uploads',
+    'Envíos pendientes ({count})': 'Pending uploads ({count})',
+    'Venta': 'Sale',
+    'Devolución': 'Refund',
+    'No hay envíos pendientes.': 'There are no pending uploads.',
+    'Este envío ya no está pendiente.': 'This upload is no longer pending.',
+    'Espera a que termine la operación para descartar un envío.':
+        'Wait for the current operation to finish before discarding an upload.',
+    'Se detendrán los reintentos de {ticket}. El ticket seguirá en Pedidos. Si Odoo ya recibió el pedido, seguirá allí.':
+        'FluPos will stop retrying {ticket}. The receipt will stay in Orders. If Odoo has already received the order, it will stay there.',
     'Abre la caja actual en Odoo para conciliar ventas.':
         'Open the current register in Odoo to reconcile sales.',
     'Se usará la fecha y hora de la compra si todavía es el mismo día.':
@@ -185,7 +195,6 @@ const _translations = {
     'Quitar una unidad': 'Remove one unit',
     'Añadir una unidad': 'Add one unit',
     'Revisa el precio': 'Check the price',
-    '{count} pendientes': '{count} pending',
     '{count} productos': '{count} products',
     'Sin cliente': 'No customer',
     'Todavía no hay ventas.': 'There are no sales yet.',

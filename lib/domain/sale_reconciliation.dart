@@ -3,6 +3,10 @@ import 'pos.dart';
 const reconciliationPending = 3;
 const reconciliationDiscarded = 4;
 
+bool isPendingUpload(PosRecord row) =>
+    row['remote'] == null &&
+    (row['blocked'] == 0 || row['blocked'] == 1 || needsReconciliation(row));
+
 bool soldWithoutSession(PosRecord order) =>
     order['receipt_sold_without_session'] == true;
 

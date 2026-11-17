@@ -136,14 +136,14 @@ class Register extends ChangeNotifier {
     return true;
   }
 
-  int get pending => history
-      .where(
-        (row) =>
-            row['remote'] == null &&
-            row['blocked'] != 2 &&
-            row['blocked'] != reconciliationDiscarded,
-      )
-      .length;
+  Iterable<PosRecord> get pendingUploads => history.where(isPendingUpload);
+  int get pending => pendingUploads.length;
+  bool get canDiscardUpload =>
+      catalog != null &&
+      !requiresSignIn &&
+      !busy &&
+      !saving &&
+      refundingOrderId == null;
   bool get hasUnsentClosedSessionRefunds =>
       history.any((row) => row['blocked'] == 2 && !needsReconciliation(row));
   List<PosRecord> get reconciliationOrders =>
@@ -154,6 +154,8 @@ class Register extends ChangeNotifier {
       'Estás vendiendo sin caja abierta. Guarda la venta y autoriza su envío al abrir una caja ese mismo día.';
   static const localOnlyWarning =
       'Hay ventas que quedaron solo en este dispositivo. Antes de cerrar la próxima caja, verifica que todas estén sincronizadas.';
+  static const uploadDiscardedNotice =
+      'Se descartó la sincronización. El ticket queda en este dispositivo.';
 
   Future<bool> canRefund() async =>
       await _odoo?.canCreateOrders(catalog!.company) ?? false;
@@ -329,20 +331,17 @@ class Register extends ChangeNotifier {
     (row) => (row['order'] as PosRecord)['flu_refund_of'] == id,
   );
 
-  bool hasPendingRefund(int id) =>
-      _refunds(id).any((row) => row['remote'] == null && row['blocked'] != 2);
+  bool hasPendingRefund(int id) => _refunds(id).any(isPendingUpload);
 
   String? refundStatus(int id) {
     if (refundingOrderId == id) return 'Procesando reembolso…';
+    final refunds = _refunds(id);
     final row =
-        _refunds(id)
-            .where((row) => row['remote'] == null && row['blocked'] != 2)
-            .firstOrNull ??
-        _refunds(id).firstOrNull;
+        refunds.where(isPendingUpload).firstOrNull ?? refunds.firstOrNull;
     if (row == null) return null;
     if (row['remote'] != null) return 'Reembolso confirmado';
     return switch (row['blocked']) {
-      2 => 'Reembolso sin sincronizar · Solo local',
+      2 || reconciliationDiscarded => 'Reembolso sin sincronizar · Solo local',
       1 => 'Reembolso por revisar',
       _ => 'Reembolso pendiente',
     };
@@ -1151,7 +1150,7 @@ class Register extends ChangeNotifier {
     return _syncInProgress = job.whenComplete(() => _syncInProgress = null);
   }
 
-  Future<void> reconcileSale(String uuid, {required bool send}) async {
+  Future<void> reconcileSale(String uuid) async {
     if (requiresSignIn) throw const OdooSignInRequired();
     if (busy || saving) {
       throw const OdooError('Espera a que termine la operación.');
@@ -1166,8 +1165,8 @@ class Register extends ChangeNotifier {
     busy = true;
     notifyListeners();
     try {
-      if (!send || reconciliationExpired(order, DateTime.now())) {
-        await _discardReconciliation(uuid, expired: send);
+      if (reconciliationExpired(order, DateTime.now())) {
+        await _expireUpload(uuid);
         return;
       }
       if (order['company_id'] != snapshot.company) {
@@ -1206,7 +1205,7 @@ class Register extends ChangeNotifier {
       }
       final now = DateTime.now();
       if (reconciliationExpired(order, now)) {
-        await _discardReconciliation(uuid, expired: true);
+        await _expireUpload(uuid);
         return;
       }
       final methods = snapshot.methods.map((method) => method['id']).toSet();
@@ -1228,7 +1227,7 @@ class Register extends ChangeNotifier {
       );
       queued = true;
     } on SaleReconciliationExpired {
-      await _discardReconciliation(uuid, expired: true);
+      await _expireUpload(uuid);
     } finally {
       try {
         await _loadHistory();
@@ -1240,17 +1239,45 @@ class Register extends ChangeNotifier {
     if (queued) await sync(preferredUuid: uuid);
   }
 
-  Future<void> _discardReconciliation(
-    String uuid, {
-    required bool expired,
-  }) async {
+  Future<bool> discardPendingUpload(String uuid) async {
+    if (requiresSignIn) throw const OdooSignInRequired();
+    if (!canDiscardUpload) {
+      throw const OdooError('Espera a que termine la operación.');
+    }
+    final row = pendingUploads.where((row) => row['uuid'] == uuid).firstOrNull;
+    if (row == null) return false;
+    final config = catalog!.config;
+    busy = true;
+    notifyListeners();
+    try {
+      final changed = await _db.update(
+        'outbox',
+        {'blocked': reconciliationDiscarded, 'error': uploadDiscardedNotice},
+        where:
+            'uuid = ? AND scope = ? AND config = ? AND remote IS NULL AND blocked = ?',
+        whereArgs: [uuid, _scope, config, row['blocked']],
+      );
+      return changed != 0;
+    } finally {
+      try {
+        await _loadHistory();
+        if (status == 'Hay ventas que requieren revisión' &&
+            !pendingUploads.any((row) => row['blocked'] == 1)) {
+          status = null;
+        }
+      } finally {
+        busy = false;
+        notifyListeners();
+      }
+    }
+  }
+
+  Future<void> _expireUpload(String uuid) async {
     await _db.update(
       'outbox',
       {
         'blocked': reconciliationDiscarded,
-        'error': expired
-            ? 'La venta sin caja pertenece a otro día.'
-            : 'Se descartó la sincronización. El ticket queda en este dispositivo.',
+        'error': 'La venta sin caja pertenece a otro día.',
       },
       where: 'uuid = ? AND scope = ? AND remote IS NULL',
       whereArgs: [uuid, _scope],
@@ -1297,7 +1324,7 @@ class Register extends ChangeNotifier {
     try {
       for (final row in reconciliationOrders) {
         if (reconciliationExpired(row['order'] as PosRecord, DateTime.now())) {
-          await _discardReconciliation(row['uuid'] as String, expired: true);
+          await _expireUpload(row['uuid'] as String);
         }
       }
       final checkSession =
@@ -1348,7 +1375,7 @@ class Register extends ChangeNotifier {
           if (remote == null) continue;
           await _recordSyncedSale(order, remote);
         } on SaleReconciliationExpired {
-          await _discardReconciliation(row['uuid'] as String, expired: true);
+          await _expireUpload(row['uuid'] as String);
         } on SessionClosed {
           final original = order['session_id'] as int;
           final originalState = await odoo.sessionState(

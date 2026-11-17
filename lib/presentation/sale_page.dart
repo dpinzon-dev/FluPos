@@ -2,6 +2,7 @@ import 'package:flu_pos/presentation/checkout/numeric_keypad.dart';
 import 'package:flutter/material.dart';
 import 'package:flu_pos/domain/pos.dart';
 import 'package:flu_pos/domain/sale_reconciliation.dart';
+import 'package:flu_pos/presentation/orders/pending_uploads_page.dart';
 import 'package:flu_pos/domain/catalog_navigation.dart';
 import 'package:flu_pos/application/register.dart';
 import 'package:flu_pos/presentation/connection/connection_page.dart';
@@ -43,6 +44,15 @@ class _SalePageState extends State<SalePage> {
 
   void message(Object text) {
     showTopNotice(context, context.tr(text.toString()));
+  }
+
+  void showPendingUploads() {
+    Navigator.of(context).push(
+      MaterialPageRoute<void>(
+        builder: (_) =>
+            PendingUploadsPage(register: register, onViewReceipt: showReceipt),
+      ),
+    );
   }
 
   Future<void> customers() async {
@@ -431,7 +441,13 @@ class _SalePageState extends State<SalePage> {
     );
     if (!mounted || accepted != true) return;
     try {
-      await register.reconcileSale(row['uuid'] as String, send: send);
+      final uuid = row['uuid'] as String;
+      if (send) {
+        await register.reconcileSale(uuid);
+      } else {
+        final discarded = await register.discardPendingUpload(uuid);
+        if (mounted && discarded) message(Register.uploadDiscardedNotice);
+      }
     } catch (error) {
       if (mounted) message(error);
     }
@@ -507,13 +523,21 @@ class _SalePageState extends State<SalePage> {
             icon: const Icon(Icons.layers_outlined),
             onPressed: register.saving ? null : chooseOrder,
           ),
-          Icon(
-            register.connected
-                ? Icons.cloud_done_outlined
-                : Icons.cloud_off_outlined,
+          IconButton(
+            tooltip: context.tr('Envíos pendientes'),
+            onPressed: showPendingUploads,
             color: Theme.of(context).colorScheme.primary,
-            semanticLabel: context.tr(
-              register.connected ? 'Con conexión' : 'Sin conexión',
+            icon: Badge.count(
+              count: register.pending,
+              isLabelVisible: register.pending > 0,
+              child: Icon(
+                register.connected
+                    ? Icons.cloud_done_outlined
+                    : Icons.cloud_off_outlined,
+                semanticLabel: context.tr(
+                  register.connected ? 'Con conexión' : 'Sin conexión',
+                ),
+              ),
             ),
           ),
           PopupMenuButton<String>(
@@ -1422,13 +1446,18 @@ class _SalePageState extends State<SalePage> {
           ),
         Padding(
           padding: const EdgeInsets.fromLTRB(16, 8, 16, 8),
-          child: Row(
-            mainAxisAlignment: MainAxisAlignment.spaceBetween,
+          child: Wrap(
+            alignment: WrapAlignment.spaceBetween,
+            spacing: 8,
             children: [
-              Text(
-                context
-                    .tr('{count} pendientes')
-                    .replaceFirst('{count}', '${register.pending}'),
+              TextButton.icon(
+                onPressed: showPendingUploads,
+                icon: const Icon(Icons.cloud_upload_outlined),
+                label: Text(
+                  context
+                      .tr('Envíos pendientes ({count})')
+                      .replaceFirst('{count}', '${register.pending}'),
+                ),
               ),
               OutlinedButton.icon(
                 onPressed: register.busy

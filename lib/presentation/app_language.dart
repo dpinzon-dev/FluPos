@@ -53,6 +53,8 @@ const _translations = {
     'Cliente': 'Customer',
     'Agregar peso': 'Add weight',
     'Identificación fiscal': 'Tax ID',
+    'Documento de identidad': 'Identity document',
+    'Borrar búsqueda': 'Clear search',
     'Configuración': 'Settings',
     'Idioma': 'Language',
     'Borrar un dígito al cobrar': 'Delete one digit at checkout',

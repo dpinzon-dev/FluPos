@@ -120,13 +120,8 @@ class Register extends ChangeNotifier {
             row['blocked'] != reconciliationDiscarded,
       )
       .length;
-  int get localOnly => history
-      .where(
-        (row) =>
-            row['blocked'] == reconciliationDiscarded ||
-            (row['blocked'] == 2 && !needsReconciliation(row)),
-      )
-      .length;
+  bool get hasUnsentClosedSessionRefunds =>
+      history.any((row) => row['blocked'] == 2 && !needsReconciliation(row));
   List<PosRecord> get reconciliationOrders =>
       history.where(needsReconciliation).toList();
   bool get sessionClosed => catalog?.data['session_closed'] == true;
@@ -1241,6 +1236,7 @@ class Register extends ChangeNotifier {
       Catalog? fresh;
       if (refresh ||
           !current.data.containsKey('available_fiscal_positions') ||
+          !current.data.containsKey('receipt_customer_fields_version') ||
           catalogEvent?['full'] == true ||
           (activeSession != null &&
               activeSession != current.session &&

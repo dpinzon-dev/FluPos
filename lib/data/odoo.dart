@@ -51,6 +51,7 @@ class Odoo {
     'parent_name',
     'pos_contact_address',
   ];
+  static const _customerIdType = 'l10n_latam_identification_type_id';
   Odoo(this.url, this.database, this.key) {
     final uri = Uri.tryParse(url);
     if (uri == null ||
@@ -358,7 +359,7 @@ class Odoo {
     try {
       final matches = await search(
         'res.partner',
-        receiptCustomerFields,
+        await _supportedReceiptCustomerFields(catalog.company),
         domain: [
           ['id', '=', id],
         ],
@@ -373,6 +374,46 @@ class Odoo {
       return fallback;
     }
   }
+
+  Future<List<String>> _supportedReceiptCustomerFields(int company) async {
+    try {
+      final available =
+          await call('res.partner', 'fields_get', {
+                'allfields': [_customerIdType],
+                'attributes': ['type'],
+                'context': {
+                  'allowed_company_ids': [company],
+                },
+              })
+              as PosRecord;
+      if (available.containsKey(_customerIdType)) {
+        return [...receiptCustomerFields, _customerIdType];
+      }
+    } on OdooError catch (error) {
+      if (error.status != 403) rethrow;
+    }
+    return receiptCustomerFields;
+  }
+
+  Future<List<PosRecord>> _catalogCustomers(
+    int company,
+    PosRecord context,
+  ) async => search(
+    'res.partner',
+    [
+      ...await _supportedReceiptCustomerFields(company),
+      'property_product_pricelist',
+      'fiscal_position_id',
+    ],
+    domain: [
+      [
+        'company_id',
+        'in',
+        [false, company],
+      ],
+    ],
+    context: context,
+  );
 
   Future<PosRecord> prepareCashRefund({
     required int company,
@@ -797,22 +838,7 @@ class Odoo {
         'sequence',
         'color',
       ], order: 'sequence, name, id'),
-      search(
-        'res.partner',
-        [
-          ...receiptCustomerFields,
-          'property_product_pricelist',
-          'fiscal_position_id',
-        ],
-        domain: [
-          [
-            'company_id',
-            'in',
-            [false, company],
-          ],
-        ],
-        context: context,
-      ),
+      _catalogCustomers(company, context),
       search(
         'pos.payment.method',
         ['name', 'type', 'use_payment_terminal', 'split_transactions'],
@@ -961,6 +987,7 @@ class Odoo {
       'product_taxes': rows(results[6]),
       'product_category_paths': rows(results[7]),
       'categories': results[3],
+      'receipt_customer_fields_version': 1,
       'customers': results[4],
       'methods': methods,
       'rules': results[8],

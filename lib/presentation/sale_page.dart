@@ -28,7 +28,6 @@ class SalePage extends StatefulWidget {
 class _SalePageState extends State<SalePage> {
   int tab = 0;
   int? category;
-  String search = '';
   String ticketSearch = '';
   bool showReconciliation = false;
   bool editingCartPrice = false;
@@ -354,6 +353,7 @@ class _SalePageState extends State<SalePage> {
         order = await save(withoutSession: true);
       }
       if (mounted && order != null) {
+        searchController.clear();
         setState(() => tab = 2);
         showReceipt(
           order,
@@ -557,7 +557,8 @@ class _SalePageState extends State<SalePage> {
                 tab = 2;
               }),
             ),
-          if (register.localOnly > 0) warning(Register.localOnlyWarning),
+          if (register.hasUnsentClosedSessionRefunds)
+            warning(Register.localOnlyWarning),
           if (register.status != null)
             Padding(
               padding: const EdgeInsets.fromLTRB(16, 8, 16, 4),
@@ -638,7 +639,7 @@ class _SalePageState extends State<SalePage> {
   }
 
   Widget products() {
-    final query = search.trim().toLowerCase();
+    final query = searchController.text.trim().toLowerCase();
     final navigation = CatalogNavigation(
       catalog.categories,
       ids(catalog.data['available_categories'] ?? []),
@@ -673,12 +674,19 @@ class _SalePageState extends State<SalePage> {
               Expanded(
                 child: TextField(
                   controller: searchController,
-                  onChanged: (value) => setState(() => search = value),
+                  onChanged: (_) => setState(() {}),
                   decoration: InputDecoration(
                     labelText: context.tr(
                       'Buscar por nombre, referencia o código',
                     ),
                     prefixIcon: const Icon(Icons.search),
+                    suffixIcon: searchController.text.isEmpty
+                        ? null
+                        : IconButton(
+                            tooltip: context.tr('Borrar búsqueda'),
+                            onPressed: () => setState(searchController.clear),
+                            icon: const Icon(Icons.clear),
+                          ),
                   ),
                 ),
               ),

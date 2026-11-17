@@ -9,6 +9,7 @@ import 'package:flu_pos/domain/currency_format.dart';
 import 'package:flu_pos/application/register.dart';
 import 'package:flu_pos/data/odoo.dart';
 import 'package:flu_pos/domain/catalog_navigation.dart';
+import 'package:flu_pos/domain/sale_reconciliation.dart';
 import 'package:flu_pos/presentation/catalog/product_tile_assets.dart';
 import 'package:flu_pos/presentation/checkout/quick_add_sheet.dart';
 import 'package:flu_pos/presentation/orders/refund_page.dart';
@@ -194,7 +195,132 @@ class PricePermissionOdoo extends Odoo {
   }
 }
 
+class CustomerDocumentOdoo extends Odoo {
+  CustomerDocumentOdoo({required this.supportsDocumentType})
+    : super('http://localhost', 'test', 'test');
+
+  final bool supportsDocumentType;
+  static const documentTypeField = 'l10n_latam_identification_type_id';
+
+  @override
+  Future<dynamic> call(
+    String model,
+    String method,
+    PosRecord args, {
+    Duration responseTimeout = const Duration(seconds: 12),
+  }) async {
+    expect(model, 'res.partner');
+    if (method == 'fields_get') {
+      expect(args['allfields'], [documentTypeField]);
+      return {
+        if (supportsDocumentType) documentTypeField: {'type': 'many2one'},
+      };
+    }
+    expect(method, 'search_read');
+    expect(args['fields'], contains('vat'));
+    expect(
+      (args['fields'] as List).contains(documentTypeField),
+      supportsDocumentType,
+    );
+    return [
+      {
+        'id': 7,
+        'name': 'Cliente de prueba',
+        'vat': '101234567',
+        if (supportsDocumentType)
+          documentTypeField: [1, 'Cédula de ciudadanía'],
+      },
+    ];
+  }
+}
+
+class SearchCheckoutRegister extends Register {
+  @override
+  Future<PosRecord?> checkout(
+    Catalog snapshot,
+    Quote quote,
+    PosRecord method,
+    int? partner, {
+    double? tendered,
+    bool acceptClosedSession = false,
+  }) async => paidOrder(
+    catalog: snapshot,
+    quote: quote,
+    method: method,
+    time: time,
+    uuid: () => 'search-checkout',
+    tendered: tendered,
+  );
+}
+
 void main() {
+  test(
+    'lee el número del cliente con o sin localización latinoamericana',
+    () async {
+      for (final enabled in [true, false]) {
+        final odoo = CustomerDocumentOdoo(supportsDocumentType: enabled);
+        addTearDown(odoo.close);
+        final contact = await odoo.receiptCustomer(fixture, [7, 'Cliente']);
+        expect(contact?['vat'], '101234567');
+        expect(
+          contact?.containsKey(CustomerDocumentOdoo.documentTypeField),
+          enabled,
+        );
+      }
+    },
+  );
+
+  testWidgets('el buscador se puede borrar y se limpia al guardar la venta', (
+    tester,
+  ) async {
+    final register = SearchCheckoutRegister()
+      ..catalog = Catalog({
+        ...fixture.data,
+        'name': 'Caja de prueba',
+        'categories': [],
+        'customers': [],
+        'methods': [
+          {'id': 2, 'name': 'Tarjeta', 'type': 'bank'},
+        ],
+      })
+      ..activeOrders = [
+        ActiveOrder(1, items: {10: 1}),
+      ];
+    addTearDown(register.dispose);
+    await tester.pumpWidget(
+      MaterialApp(
+        locale: const Locale('es'),
+        supportedLocales: const [Locale('es')],
+        localizationsDelegates: GlobalMaterialLocalizations.delegates,
+        home: SalePage(register: register),
+      ),
+    );
+    final search = find.widgetWithText(
+      TextField,
+      'Buscar por nombre, referencia o código',
+    );
+    await tester.enterText(search, 'sin coincidencia');
+    await tester.pumpAndSettle();
+    expect(find.text('Prueba'), findsNothing);
+    await tester.tap(find.byTooltip('Borrar búsqueda'));
+    await tester.pumpAndSettle();
+    expect(tester.widget<TextField>(search).controller!.text, isEmpty);
+    expect(find.text('Prueba'), findsOneWidget);
+    await tester.enterText(search, 'Prueba');
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('Ver carrito'));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('Cobrar'));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('Confirmar cobro'));
+    await tester.pumpAndSettle();
+    expect(find.text('Venta guardada'), findsOneWidget);
+    await tester.tap(find.text('Nueva orden'));
+    await tester.pumpAndSettle();
+    expect(tester.widget<TextField>(search).controller!.text, isEmpty);
+    expect(find.byTooltip('Borrar búsqueda'), findsNothing);
+  });
+
   test('Odoo no recibe ventas hechas sin caja en días anteriores', () async {
     final odoo = ClosingOdoo('opened');
     addTearDown(odoo.close);
@@ -756,7 +882,7 @@ void main() {
         (args['lines'] as List).map((line) => line['text']),
         containsAll([
           'Cliente: Cliente de prueba',
-          'NIT: 101234567',
+          'Documento de identidad: 101234567',
           'NIT: 900000123-4',
         ]),
       );
@@ -841,17 +967,25 @@ void main() {
   );
 
   test(
-    'las ventas que quedaron solo en el dispositivo dejan de estar pendientes',
+    'descartar una conciliación elimina sus avisos y conserva el ticket',
     () {
       final register = Register()
         ..history = [
-          {'blocked': 2, 'remote': null},
+          {
+            'blocked': reconciliationDiscarded,
+            'remote': null,
+            'order': {'receipt_sold_without_session': true},
+          },
           {'blocked': 1, 'remote': null},
           {'blocked': 0, 'remote': 'POS/10'},
         ];
       addTearDown(register.dispose);
       expect(register.pending, 1);
-      expect(register.localOnly, 1);
+      expect(register.reconciliationOrders, isEmpty);
+      expect(register.hasUnsentClosedSessionRefunds, isFalse);
+      expect(register.history.first['order'], isNotNull);
+      register.history.add({'blocked': 2, 'remote': null});
+      expect(register.hasUnsentClosedSessionRefunds, isTrue);
       register.catalog = Catalog({...fixture.data, 'session_closed': true});
       expect(register.canSell, true);
     },
@@ -1112,13 +1246,17 @@ void main() {
         return null;
       });
       addTearDown(() => messenger.setMockMethodCallHandler(channel, null));
-      final order = paidOrder(
-        catalog: fixture,
-        quote: fixture.quote({10: 1}, time),
-        method: fixture.methods.first,
-        time: time,
-        uuid: () => 'rounded',
-      );
+      final order =
+          paidOrder(
+            catalog: fixture,
+            quote: fixture.quote({10: 1}, time),
+            method: fixture.methods.first,
+            time: time,
+            uuid: () => 'rounded',
+          )..addAll({
+            'partner_id': 7,
+            'receipt_customer': {'name': 'Cliente de prueba', 'vat': false},
+          });
       await tester.pumpWidget(
         MaterialApp(
           locale: const Locale('es'),
@@ -1129,12 +1267,24 @@ void main() {
               ...fixture.data,
               'name': 'Caja',
               'receipt_company': {'name': 'Tienda', 'vat': '900000123-4'},
+              'customers': [
+                {
+                  'id': 7,
+                  'name': 'Cliente de prueba',
+                  'vat': '101234567',
+                  'l10n_latam_identification_type_id': [
+                    1,
+                    'Cédula de ciudadanía',
+                  ],
+                },
+              ],
             }),
             order: order,
           ),
         ),
       );
       expect(find.text('Redondeo'), findsOneWidget);
+      expect(find.text('CC: 101234567'), findsOneWidget);
       expect(find.text('COP 10'), findsOneWidget);
       final print = find.text('Imprimir recibo');
       await tester.scrollUntilVisible(
@@ -1150,6 +1300,7 @@ void main() {
           contains('Redondeo'),
           contains('COP 10'),
           contains('COP 1.200'),
+          contains('CC: 101234567'),
           contains('NIT: 900000123-4'),
           contains('class="qty"'),
           contains('class="total"'),

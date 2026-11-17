@@ -50,20 +50,61 @@ class _ReceiptPageState extends State<ReceiptPage> {
   PosRecord get company => catalog.data['receipt_company'] as PosRecord? ?? {};
 
   PosRecord? get customer {
-    if (order['receipt_customer'] case final PosRecord snapshot) {
-      return snapshot;
-    }
+    final receiptCustomer = order['receipt_customer'];
+    final snapshot = receiptCustomer is PosRecord ? receiptCustomer : null;
     final partner = order['partner_id'];
-    final id = partner is int ? partner : relation(partner);
-    if (id == null) return null;
-    return rows(
+    final id =
+        (partner is int ? partner : relation(partner)) ?? snapshot?['id'];
+    if (id == null) return snapshot;
+    final cached =
+        rows(
           catalog.data['customers'] ?? [],
         ).where((row) => row['id'] == id).firstOrNull ??
         (partner is List ? {'name': partner.last} : null);
+    if (snapshot == null) return cached;
+    if (cached == null) return snapshot;
+
+    final savedNumber = documentNumber(snapshot);
+    return {
+      ...cached,
+      ...snapshot,
+      'name': textValue(snapshot['name']) ?? cached['name'],
+      if (savedNumber == null) 'vat': cached['vat'],
+      'l10n_latam_identification_type_id': savedNumber == null
+          ? cached['l10n_latam_identification_type_id']
+          : documentType(snapshot) != null
+          ? snapshot['l10n_latam_identification_type_id']
+          : savedNumber == documentNumber(cached)
+          ? cached['l10n_latam_identification_type_id']
+          : null,
+    };
   }
 
   String? textValue(Object? value) =>
       value is String && value.trim().isNotEmpty ? value.trim() : null;
+
+  String? documentNumber(PosRecord contact) {
+    final value = contact['vat'];
+    return value is int ? value.toString() : textValue(value);
+  }
+
+  String? documentType(PosRecord contact) {
+    final type = contact['l10n_latam_identification_type_id'];
+    return type is List && type.length > 1 ? textValue(type[1]) : null;
+  }
+
+  String? customerDocument(BuildContext context, PosRecord contact) {
+    final number = documentNumber(contact);
+    if (number == null) return null;
+    final type = documentType(contact);
+    final label = switch (type?.toLowerCase()) {
+      'cédula de ciudadanía' || 'cedula de ciudadania' => 'CC',
+      'tarjeta de identidad' => 'TI',
+      'cédula de extranjería' || 'cedula de extranjeria' => 'CE',
+      _ => type ?? context.tr('Documento de identidad'),
+    };
+    return '$label: $number';
+  }
 
   List<String> contactText(Iterable<Object?> values) =>
       values.map(textValue).whereType<String>().toList();
@@ -128,7 +169,7 @@ class _ReceiptPageState extends State<ReceiptPage> {
         if (clientName.isNotEmpty) '${context.tr('Cliente')}: $clientName',
         ...address(client),
         ...contactText([
-          taxId(context, client),
+          customerDocument(context, client),
           client['phone'],
           client['email'],
         ]),

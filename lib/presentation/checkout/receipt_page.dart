@@ -201,11 +201,20 @@ class _ReceiptPageState extends State<ReceiptPage> {
         command[2]['full_product_name'] as String,
         money(number(command[2]['price_subtotal_incl'])),
         if (command[2]['price_unit'] is num)
-          '${money(number(command[2]['price_unit']))} / ${lineUnit(context, command[2] as PosRecord)}'
+          '${money(number(command[2]['price_unit']))} / ${lineUnit(context, command[2] as PosRecord)}${discountText(context, command[2] as PosRecord)}'
         else
           '',
       ],
   ];
+
+  String discountText(BuildContext context, PosRecord line) {
+    final discount = number(line['discount']);
+    if (discount <= 0) return '';
+    final value = catalog.formatInput(
+      discount.toStringAsFixed(2).replaceFirst(RegExp(r'\.?0+$'), ''),
+    );
+    return ' · ${context.tr('Descuento')} $value%';
+  }
 
   String lineUnit(BuildContext context, PosRecord line) {
     final unit =

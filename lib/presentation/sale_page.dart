@@ -141,30 +141,41 @@ class _SalePageState extends State<SalePage> {
     bool adding = false,
     bool scanned = false,
   }) async {
-    final snapshot = register.saleCatalog.withScannedProducts([product]);
+    final snapshot = register.pricingCatalog(
+      register.saleCatalog.withScannedProducts([product]),
+    );
     final order = register.activeOrder;
     final id = product['id'] as int;
-    final manualPrice = order.manualPrices[id];
-    final byPrice = register.weightByPrice && manualPrice != 0;
     final unit = (product['uom_id'] as List?)?.last.toString() ?? '';
     final current = register.cart[id];
     final now = DateTime.now();
     final rounding = number(product['uom_rounding']);
     final increment = rounding > 0 ? rounding : weightPriceStep(product, 1);
     final priceIncrement = weightPriceStep(product, register.weightGrams);
-    double weight(double value) => byPrice
-        ? weightForPrice(
-            value,
-            snapshot.scaleUnitPrice(product, manualPrice: manualPrice),
-            priceIncrement,
-          )
-        : roundTo(value, increment);
     try {
+      final price =
+          order.manualPrices[id] ??
+          snapshot.unitPrice(product, current ?? 1, now);
+      final discount = order.discounts[id] ?? 0;
+      final discountedPrice = price * (1 - discount / 100);
+      final byPrice = register.weightByPrice && discountedPrice > 0;
+      double weight(double value) => byPrice
+          ? weightForPrice(
+              value,
+              snapshot.scaleUnitPrice(product, manualPrice: discountedPrice),
+              priceIncrement,
+            )
+          : roundTo(value, increment);
       final initial = current == null || adding
           ? ''
           : byPrice
           ? snapshot
-                .quote({id: current}, now, manualPrices: order.manualPrices)
+                .quote(
+                  {id: current},
+                  now,
+                  manualPrices: order.manualPrices,
+                  discounts: order.discounts,
+                )
                 .total
                 .toStringAsFixed(snapshot.inputDecimals)
           : current.toStringAsFixed(6).replaceFirst(RegExp(r'\.?0+$'), '');
@@ -199,7 +210,12 @@ class _SalePageState extends State<SalePage> {
               );
             }
             final total = snapshot
-                .quote({id: quantity}, now, manualPrices: order.manualPrices)
+                .quote(
+                  {id: quantity},
+                  now,
+                  manualPrices: order.manualPrices,
+                  discounts: order.discounts,
+                )
                 .total;
             return '${quantityLabel(quantity)} $unit · ${register.money(total)}';
           },
@@ -640,6 +656,7 @@ class _SalePageState extends State<SalePage> {
 
   Widget products() {
     final query = searchController.text.trim().toLowerCase();
+    final pricing = register.pricingCatalog(catalog);
     final navigation = CatalogNavigation(
       catalog.categories,
       ids(catalog.data['available_categories'] ?? []),
@@ -768,7 +785,7 @@ class _SalePageState extends State<SalePage> {
                         ),
                         itemCount: available.length,
                         itemBuilder: (context, index) =>
-                            productTile(available[index]),
+                            productTile(available[index], pricing),
                       ),
                   ],
                 );
@@ -792,7 +809,7 @@ class _SalePageState extends State<SalePage> {
     );
   }
 
-  Widget productTile(PosRecord product) {
+  Widget productTile(PosRecord product, Catalog pricing) {
     final id = product['id'] as int;
     final count =
         (register.cart[id] ?? 0) +
@@ -802,7 +819,7 @@ class _SalePageState extends State<SalePage> {
     String? price;
     if (product['unsupported'] == false) {
       try {
-        final quote = catalog.quote({id: 1}, DateTime.now());
+        final quote = pricing.quote({id: 1}, DateTime.now());
         if (quote.total >= 0) price = register.money(quote.total);
       } on FormatException {
         // Incompatible rules remain visible in the catalogue.
@@ -897,7 +914,9 @@ class _SalePageState extends State<SalePage> {
           allowZero: true,
           preview: (price) {
             final total = roundTo(
-              price * number(line['qty']),
+              price *
+                  number(line['qty']) *
+                  (1 - number(line['discount']) / 100),
               snapshot.precision,
             );
             return '${context.tr('Total de la línea')} · ${snapshot.money(total, symbol: register.showCurrencySymbol)}';
@@ -916,6 +935,103 @@ class _SalePageState extends State<SalePage> {
       if (mounted) message(error);
     } finally {
       editingCartPrice = false;
+    }
+  }
+
+  Future<void> choosePricelist() async {
+    final snapshot = catalog;
+    final draft = register.activeOrder;
+    final picked = await showModalBottomSheet<int>(
+      context: context,
+      showDragHandle: true,
+      builder: (sheet) => SafeArea(
+        child: ListView(
+          shrinkWrap: true,
+          children: [
+            ListTile(
+              title: Text(sheet.tr('Tarifa automática')),
+              trailing: draft.manualPricelistId == null
+                  ? const Icon(Icons.check)
+                  : null,
+              onTap: () => Navigator.pop(sheet, 0),
+            ),
+            if (register.canSelectPricelist)
+              for (final list in snapshot.pricelists)
+                ListTile(
+                  title: Text(list['name'] as String),
+                  trailing: draft.manualPricelistId == list['id']
+                      ? const Icon(Icons.check)
+                      : null,
+                  onTap: () => Navigator.pop(sheet, list['id'] as int),
+                ),
+          ],
+        ),
+      ),
+    );
+    if (!mounted || picked == null) return;
+    try {
+      await register.selectPricelist(
+        snapshot,
+        draft,
+        picked == 0 ? null : picked,
+      );
+    } catch (error) {
+      if (mounted) message(error);
+    }
+  }
+
+  String percent(double value) => catalog.formatInput(
+    value.toStringAsFixed(2).replaceFirst(RegExp(r'\.?0+$'), ''),
+  );
+
+  Future<void> editDiscount({
+    PosRecord? product,
+    QuickSaleLine? quickItem,
+  }) async {
+    final snapshot = catalog;
+    final draft = register.activeOrder;
+    final id = product?['id'] as int?;
+    final current = id == null
+        ? draft.orderDiscount
+        : quickItem?.discount ?? draft.discounts[id] ?? 0;
+    final initial = id == null && current == 0 && register.canDiscountOrder
+        ? number(snapshot.data['order_discount_product']?['default'])
+        : current;
+    final value = await showModalBottomSheet<double>(
+      context: context,
+      isScrollControlled: true,
+      showDragHandle: true,
+      builder: (sheet) => NumericEntrySheet(
+        title: sheet.tr('Porcentaje de descuento'),
+        productName:
+            product?['display_name'] as String? ?? sheet.tr('Descuento global'),
+        unit: '%',
+        decimals: 2,
+        bottomKeys: const [',', '0', '00'],
+        format: snapshot.formatInput,
+        initial: initial > 0 ? initial.toStringAsFixed(2) : '',
+        allowZero: true,
+        preview: (value) {
+          if (!validDiscount(value)) {
+            throw const FormatException(
+              'El descuento debe estar entre 0 y 100%.',
+            );
+          }
+          return '${percent(value)}%';
+        },
+      ),
+    );
+    if (!mounted || value == null) return;
+    try {
+      await register.changeDiscount(
+        snapshot,
+        draft,
+        value,
+        productId: id,
+        quickItem: quickItem,
+      );
+    } catch (error) {
+      if (mounted) message(error);
     }
   }
 
@@ -966,6 +1082,20 @@ class _SalePageState extends State<SalePage> {
     final quickItems = register.quickItems;
     final empty = register.activeOrder.isEmpty;
     final quickProduct = register.quickProduct;
+    final draft = register.activeOrder;
+    final selectedList = register.pricingCatalog(catalog).pricelistId;
+    final listName = catalog.pricelists
+        .where((list) => list['id'] == selectedList)
+        .firstOrNull?['name'];
+    final editList =
+        (register.canSell &&
+            register.canSelectPricelist &&
+            catalog.pricelists.length > 1) ||
+        draft.manualPricelistId != null;
+    final showList =
+        editList || (listName is String && selectedList != catalog.pricelistId);
+    final showDiscount =
+        (register.canDiscountOrder && !empty) || draft.orderDiscount > 0;
     Quote? quote;
     String? error;
     try {
@@ -992,6 +1122,34 @@ class _SalePageState extends State<SalePage> {
             if (!register.leftHanded) scannerButton(),
           ],
         ),
+        if (showList || showDiscount)
+          Padding(
+            padding: const EdgeInsets.symmetric(horizontal: 16),
+            child: Wrap(
+              spacing: 8,
+              children: [
+                if (showList)
+                  ActionChip(
+                    avatar: const Icon(Icons.price_change_outlined, size: 18),
+                    label: Text(listName as String? ?? context.tr('Tarifa')),
+                    tooltip: context.tr('Cambiar tarifa'),
+                    onPressed: register.saving || !editList
+                        ? null
+                        : choosePricelist,
+                  ),
+                if (showDiscount)
+                  ActionChip(
+                    avatar: const Icon(Icons.percent, size: 18),
+                    label: Text(
+                      draft.orderDiscount > 0
+                          ? '${context.tr('Descuento global')} · ${percent(draft.orderDiscount)}%'
+                          : context.tr('Descuento global'),
+                    ),
+                    onPressed: register.saving ? null : () => editDiscount(),
+                  ),
+              ],
+            ),
+          ),
         Expanded(
           child: Stack(
             fit: StackFit.expand,
@@ -1203,6 +1361,29 @@ class _SalePageState extends State<SalePage> {
               ? Text(context.tr('Revisa el precio'))
               : linePrices(line, product, quickItem: quickItem),
         ),
+        if ((register.canDiscountLine && register.canSell) ||
+            (quickItem?.discount ??
+                    register.activeOrder.discounts[product['id']] ??
+                    0) >
+                0)
+          Align(
+            alignment: AlignmentDirectional.centerStart,
+            child: Padding(
+              padding: const EdgeInsets.only(left: 12, right: 12, bottom: 4),
+              child: TextButton.icon(
+                onPressed: register.saving
+                    ? null
+                    : () =>
+                          editDiscount(product: product, quickItem: quickItem),
+                icon: const Icon(Icons.percent, size: 18),
+                label: Text(
+                  number(line?['discount']) > 0
+                      ? '${context.tr('Descuento')} · ${percent(number(line?['discount']))}%'
+                      : context.tr('Descuento'),
+                ),
+              ),
+            ),
+          ),
       ],
     ),
   );

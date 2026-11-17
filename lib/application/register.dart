@@ -31,13 +31,14 @@ class Register extends ChangeNotifier {
   ActiveOrder get activeOrder =>
       activeOrders.firstWhere((o) => o.id == activeOrderId);
   Map<int, num> get cart => activeOrder.items;
-  PosRecord? get customer => catalog?.customers
-      .where(
-        (row) =>
-            row['id'] == activeOrder.customerId &&
-            customerRestriction(row) == null,
-      )
-      .firstOrNull;
+  PosRecord? get customer {
+    final id = activeOrder.customerId;
+    if (id == null) return null;
+    return catalog?.customers
+        .where((row) => row['id'] == id && customerRestriction(row) == null)
+        .firstOrNull;
+  }
+
   bool busy = false;
   bool saving = false;
   int? refundingOrderId;
@@ -67,15 +68,38 @@ class Register extends ChangeNotifier {
       .where((product) => product['id'] == _quickProducts[_quickProductKey])
       .firstOrNull;
   bool get canSetPrice => catalog?.data['can_set_price'] == true;
+  bool get canSelectPricelist => catalog?.data['can_select_pricelist'] == true;
+  bool get canDiscountLine => catalog?.data['can_discount_line'] == true;
+  bool get canDiscountOrder => catalog?.data['can_discount_order'] == true;
 
-  Quote quote(Catalog snapshot, DateTime time) => snapshot
-      .withScannedProducts(activeOrder.scannedProducts.values)
-      .quote(
-        cart,
-        time,
-        quickItems: quickItems,
-        manualPrices: activeOrder.manualPrices,
+  Catalog pricingCatalog(Catalog snapshot) {
+    final automatic = relation(customer?['property_product_pricelist']);
+    final available = snapshot.pricelists.map((list) => list['id']);
+    return snapshot.withPricelist(
+      activeOrder.manualPricelistId ??
+          (available.contains(automatic) ? automatic : snapshot.pricelistId),
+    );
+  }
+
+  Quote quote(Catalog snapshot, DateTime time) {
+    final manual = activeOrder.manualPricelistId;
+    if (manual != null &&
+        !snapshot.pricelists.any((list) => list['id'] == manual)) {
+      throw const FormatException(
+        'La tarifa seleccionada ya no está disponible en esta caja.',
       );
+    }
+    return pricingCatalog(snapshot)
+        .withScannedProducts(activeOrder.scannedProducts.values)
+        .quote(
+          cart,
+          time,
+          quickItems: quickItems,
+          manualPrices: activeOrder.manualPrices,
+          discounts: activeOrder.discounts,
+          orderDiscount: activeOrder.orderDiscount,
+        );
+  }
 
   Catalog get saleCatalog =>
       catalog!.withScannedProducts(activeOrder.scannedProducts.values);
@@ -97,7 +121,7 @@ class Register extends ChangeNotifier {
     if (saving || !canSell) return false;
     final id = product['id'] as int;
     final quantity = (cart[id] ?? 0) + (weight ?? 1);
-    saleCatalog
+    pricingCatalog(saleCatalog)
         .withScannedProducts([product])
         .quote(
           {id: quantity},
@@ -694,6 +718,7 @@ class Register extends ChangeNotifier {
     cart.remove(id);
     activeOrder.scannedProducts.remove(id);
     activeOrder.manualPrices.remove(id);
+    activeOrder.discounts.remove(id);
     _ordersChanged();
   }
 
@@ -718,7 +743,8 @@ class Register extends ChangeNotifier {
     }
     if (pricelist != null &&
         pricelist != data['pricelist'] &&
-        ids(prices).contains(pricelist)) {
+        ids(prices).contains(pricelist) &&
+        !catalog!.pricelists.any((list) => list['id'] == pricelist)) {
       return 'FluPos no puede aplicar la tarifa de este cliente.';
     }
     return null;
@@ -752,6 +778,7 @@ class Register extends ChangeNotifier {
       item.productId,
       item.price,
       item.quantity + delta,
+      discount: item.discount,
     );
     _ordersChanged();
   }
@@ -821,7 +848,12 @@ class Register extends ChangeNotifier {
     } else {
       final index = quickItems.indexOf(quickItem);
       if (index == -1 || quickItem.productId != productId) return;
-      quickItems[index] = QuickSaleLine(productId, price, quickItem.quantity);
+      quickItems[index] = QuickSaleLine(
+        productId,
+        price,
+        quickItem.quantity,
+        discount: quickItem.discount,
+      );
     }
     _ordersChanged();
   }
@@ -829,6 +861,98 @@ class Register extends ChangeNotifier {
   void selectCustomer(PosRecord? row) {
     if (saving || requiresSignIn) return;
     activeOrder.customerId = row?['id'] as int?;
+    _ordersChanged();
+  }
+
+  Future<PosRecord> _checkPricing(Catalog snapshot) async {
+    final odoo = _odoo;
+    if (odoo == null || requiresSignIn) {
+      throw const OdooError(
+        'Conéctate a Odoo para comprobar los permisos de precios.',
+      );
+    }
+    try {
+      return await odoo
+          .pricingAccess(snapshot.config, snapshot.company)
+          .timeout(const Duration(seconds: 3));
+    } on SocketException {
+      throw const OdooError(
+        'Conéctate a Odoo para comprobar los permisos de precios.',
+      );
+    } on TimeoutException {
+      throw const OdooError(
+        'Conéctate a Odoo para comprobar los permisos de precios.',
+      );
+    }
+  }
+
+  bool _sameDraft(Catalog snapshot, ActiveOrder draft) =>
+      !saving &&
+      canSell &&
+      identical(draft, activeOrder) &&
+      catalog?.config == snapshot.config &&
+      catalog?.session == snapshot.session;
+
+  Future<void> selectPricelist(
+    Catalog snapshot,
+    ActiveOrder draft,
+    int? id,
+  ) async {
+    if (id != null) {
+      final access = await _checkPricing(snapshot);
+      if (access['allowed'] != true ||
+          !ids(access['pricelists']).contains(id) ||
+          !snapshot.pricelists.any((list) => list['id'] == id)) {
+        throw const OdooError(
+          'Tu usuario de Odoo no tiene permiso para usar esta tarifa.',
+        );
+      }
+    }
+    if (!_sameDraft(snapshot, draft)) return;
+    draft.manualPricelistId = id;
+    _ordersChanged();
+  }
+
+  Future<void> changeDiscount(
+    Catalog snapshot,
+    ActiveOrder draft,
+    double value, {
+    int? productId,
+    QuickSaleLine? quickItem,
+  }) async {
+    if (!validDiscount(value)) return;
+    if (value > 0) {
+      final access = await _checkPricing(snapshot);
+      final allowed = productId == null
+          ? access['allowed'] == true &&
+                access['order_discount_product'] != null
+          : access['line_discount'] == true;
+      if (!allowed) {
+        throw const OdooError(
+          'Tu usuario de Odoo no tiene permiso para aplicar este descuento.',
+        );
+      }
+    }
+    if (!_sameDraft(snapshot, draft)) return;
+    if (productId == null) {
+      draft.orderDiscount = value;
+    } else if (quickItem != null) {
+      final index = quickItems.indexOf(quickItem);
+      if (index == -1 || quickItem.productId != productId) return;
+      quickItems[index] = QuickSaleLine(
+        productId,
+        quickItem.price,
+        quickItem.quantity,
+        discount: value,
+      );
+    } else {
+      if (!cart.containsKey(productId)) return;
+      if (value == 0) {
+        draft.discounts.remove(productId);
+      } else {
+        draft.discounts[productId] = value;
+      }
+    }
     _ordersChanged();
   }
 
@@ -880,8 +1004,14 @@ class Register extends ChangeNotifier {
       }
       final withoutSession = sessionClosed;
       if (withoutSession && !acceptClosedSession) throw const SessionClosed();
+      final priced = pricingCatalog(snapshot);
+      if (quote.pricelistId != priced.pricelistId) {
+        throw const OdooError(
+          'La tarifa cambió. Revisa el carrito antes de cobrar.',
+        );
+      }
       order = paidOrder(
-        catalog: snapshot,
+        catalog: priced,
         quote: quote,
         method: method,
         time: soldAt,
@@ -889,6 +1019,40 @@ class Register extends ChangeNotifier {
         customer: partner,
         tendered: tendered,
       );
+      if (activeOrder.manualPricelistId != null) {
+        order['receipt_manual_pricelist'] = true;
+      } else if (priced.pricelistId != snapshot.pricelistId) {
+        order['receipt_customer_pricelist'] = true;
+      }
+      if (activeOrder.orderDiscount > 0) {
+        order['receipt_order_discount_product'] =
+            (snapshot.data['order_discount_product'] as PosRecord?)?['id'];
+      }
+      final overrides =
+          order['receipt_manual_pricelist'] == true ||
+          order['receipt_order_discount_product'] != null ||
+          quote.lines.any((line) => number(line['discount']) > 0);
+      if (overrides) {
+        if (odoo == null) {
+          throw const OdooError(
+            'Conéctate a Odoo para comprobar los permisos de precios.',
+          );
+        }
+        try {
+          await odoo
+              .verifyOrderPricing(order, snapshot.config)
+              .timeout(const Duration(seconds: 3));
+        } on SocketException {
+          throw const OdooError(
+            'Conéctate a Odoo para comprobar los permisos de precios.',
+          );
+        } on TimeoutException {
+          throw const OdooError(
+            'Conéctate a Odoo para comprobar los permisos de precios.',
+          );
+        }
+        if (requiresSignIn) throw const OdooSignInRequired();
+      }
       order['receipt_method'] = method['name'];
       if (withoutSession) {
         order['session_id'] = 0;
@@ -1237,6 +1401,7 @@ class Register extends ChangeNotifier {
       if (refresh ||
           !current.data.containsKey('available_fiscal_positions') ||
           !current.data.containsKey('receipt_customer_fields_version') ||
+          !current.data.containsKey('pricelist_rules') ||
           catalogEvent?['full'] == true ||
           (activeSession != null &&
               activeSession != current.session &&

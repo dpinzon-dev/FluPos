@@ -159,6 +159,117 @@ class Odoo {
             true;
   }
 
+  static const _pricingFields = [
+    'pricelist_id',
+    'use_pricelist',
+    'available_pricelist_ids',
+    'manual_discount',
+    'module_pos_discount',
+    'module_pos_hr',
+  ];
+
+  Future<PosRecord> pricingAccess(
+    int config,
+    int company, {
+    PosRecord? settings,
+  }) async {
+    final context = {
+      'allowed_company_ids': [company],
+    };
+    settings ??= await read('pos.config', config, _pricingFields, context);
+    final uid = await identity();
+    Future<bool> hasGroup(String group) async =>
+        await call('res.users', 'has_group', {
+          'ids': [uid],
+          'group_ext_id': 'point_of_sale.$group',
+          'context': context,
+        }) ==
+        true;
+    var allowed = await hasGroup('group_pos_manager');
+    if (!allowed && await hasGroup('group_pos_user')) {
+      if (settings['module_pos_hr'] != true) {
+        allowed = true;
+      } else {
+        try {
+          final [user, roles] = await Future.wait([
+            read('res.users', uid, ['employee_id'], context),
+            read('pos.config', config, [
+              'minimal_employee_ids',
+              'advanced_employee_ids',
+            ], context),
+          ]);
+          final employee = relation(user['employee_id']);
+          if (employee != null) {
+            allowed =
+                ids(roles['advanced_employee_ids']).contains(employee) ||
+                !ids(roles['minimal_employee_ids']).contains(employee);
+          }
+        } on OdooError catch (error) {
+          if (error.status != 403) rethrow;
+        }
+      }
+    }
+    PosRecord? globalProduct;
+    if (settings['module_pos_discount'] == true) {
+      try {
+        final global = await read('pos.config', config, [
+          'iface_discount',
+          'discount_product_id',
+          'discount_pc',
+        ], context);
+        final id = relation(global['discount_product_id']);
+        if (global['iface_discount'] == true && id != null) {
+          globalProduct = {
+            'id': id,
+            'name': (global['discount_product_id'] as List).last,
+            'default': global['discount_pc'],
+          };
+        }
+      } on OdooError catch (error) {
+        if (error.status != 403 && !error.message.contains('iface_discount')) {
+          rethrow;
+        }
+      }
+    }
+    final defaultList = relation(settings['pricelist_id']);
+    return {
+      'allowed': allowed,
+      'line_discount': allowed && settings['manual_discount'] == true,
+      'order_discount_product': globalProduct,
+      'default_list': defaultList,
+      'pricelists': [
+        ?defaultList,
+        if (settings['use_pricelist'] == true)
+          ...ids(
+            settings['available_pricelist_ids'],
+          ).where((id) => id != defaultList),
+      ],
+    };
+  }
+
+  Future<void> verifyOrderPricing(PosRecord order, int config) async {
+    if (order['flu_refund_of'] != null) return;
+    final chosen = order['receipt_manual_pricelist'] == true;
+    final automatic = order['receipt_customer_pricelist'] == true;
+    final global = order['receipt_order_discount_product'];
+    final discounted = (order['lines'] as List? ?? []).any(
+      (command) => number(command[2]['discount']) > 0,
+    );
+    if (!chosen && !automatic && !discounted && global == null) return;
+    final access = await pricingAccess(config, order['company_id'] as int);
+    if ((chosen && access['allowed'] != true) ||
+        ((chosen || automatic) &&
+            !ids(access['pricelists']).contains(order['pricelist_id'])) ||
+        (discounted && access['line_discount'] != true) ||
+        (global != null &&
+            (access['allowed'] != true ||
+                access['order_discount_product']?['id'] != global))) {
+      throw const OdooError(
+        'Tu usuario de Odoo no tiene permiso para aplicar esta tarifa o descuento.',
+      );
+    }
+  }
+
   void close() => _http.close(force: true);
 
   Future<void> revokeAndClose() async {
@@ -291,6 +402,7 @@ class Odoo {
           'full_product_name',
           'qty',
           'price_unit',
+          'discount',
           'price_subtotal_incl',
           'product_uom_id',
         ],
@@ -776,9 +888,7 @@ class Odoo {
       'current_session_id',
       'company_id',
       'currency_id',
-      'pricelist_id',
-      'use_pricelist',
-      'available_pricelist_ids',
+      ..._pricingFields,
       'payment_method_ids',
       'default_fiscal_position_id',
       'fiscal_position_ids',
@@ -790,6 +900,7 @@ class Odoo {
       'restrict_price_control',
       'invoice_journal_id',
       'picking_type_id',
+      'tip_product_id',
       'receipt_header',
       'receipt_footer',
     ]);
@@ -856,35 +967,7 @@ class Odoo {
         context: {...context, 'active_test': false},
       ),
       search('product.category', ['parent_path']),
-      if (pricelist != null)
-        search(
-          'product.pricelist.item',
-          [
-            'product_id',
-            'product_tmpl_id',
-            'categ_id',
-            'min_quantity',
-            'date_start',
-            'date_end',
-            'compute_price',
-            'fixed_price',
-            'base',
-            'percent_price',
-            'price_discount',
-            'price_markup',
-            'price_round',
-            'price_surcharge',
-            'price_min_margin',
-            'price_max_margin',
-          ],
-          domain: [
-            ['pricelist_id', '=', pricelist],
-          ],
-          order: 'applied_on, min_quantity desc, categ_id desc, id desc',
-          context: context,
-        )
-      else
-        Future.value(<PosRecord>[]),
+      pricingAccess(configId, company, settings: config),
       if (config['cash_rounding'] == true && roundingId != null)
         read('account.cash.rounding', roundingId, [
           'rounding',
@@ -922,13 +1005,14 @@ class Odoo {
     } on OdooError {
       // The receipt can use the POS name if company details are restricted.
     }
-    if (pricelist != null) {
-      final tariff = await read('product.pricelist', pricelist, [
-        'currency_id',
-      ], context);
-      if (relation(tariff['currency_id']) != currencyId) {
-        throw const OdooError('La tarifa debe usar la moneda de la caja.');
-      }
+    final pricing = results[8] as PosRecord;
+    final (pricelists, rules) = await _loadPricelists(
+      ids(pricing['pricelists']),
+      currencyId,
+      context,
+    );
+    if (pricelist != null && !rules.containsKey('$pricelist')) {
+      throw const OdooError('La tarifa debe usar la moneda de la caja.');
     }
     final taxById = {for (final tax in rows(results[6])) tax['id']: tax};
     final categoryPaths = {
@@ -971,9 +1055,15 @@ class Odoo {
       'symbol_position': currency['position'],
       'precision': currency['rounding'],
       'pricelist': pricelist,
-      'available_pricelists': config['use_pricelist'] == true
-          ? ids(config['available_pricelist_ids'])
-          : <int>[],
+      'pricelists': pricelists,
+      'available_pricelists': ids(pricing['pricelists']),
+      'can_select_pricelist': pricing['allowed'] == true,
+      'can_discount_line': pricing['line_discount'],
+      'can_discount_order':
+          pricing['allowed'] == true &&
+          pricing['order_discount_product'] != null,
+      'order_discount_product': pricing['order_discount_product'],
+      'tip_product': relation(config['tip_product_id']),
       'available_fiscal_positions': ids(config['fiscal_position_ids']),
       'products': await _catalogProducts(
         productRows,
@@ -990,13 +1080,81 @@ class Odoo {
       'receipt_customer_fields_version': 1,
       'customers': results[4],
       'methods': methods,
-      'rules': results[8],
+      'pricelist_rules': rules,
       'rounding': results[9],
       'cash_only': config['only_round_cash_method'],
       'global_tax':
           (results[1] as PosRecord)['tax_calculation_rounding_method'] ==
           'round_globally',
     });
+  }
+
+  Future<(List<PosRecord>, PosRecord)> _loadPricelists(
+    List<int> configured,
+    int currency,
+    PosRecord context,
+  ) async {
+    final rules = <String, dynamic>{};
+    final available = <PosRecord>[];
+    var remaining = configured.toSet();
+    final loaded = <int>{};
+    while (remaining.isNotEmpty) {
+      loaded.addAll(remaining);
+      final lists = await search(
+        'product.pricelist',
+        ['name'],
+        domain: [
+          ['id', 'in', remaining.toList()],
+          ['currency_id', '=', currency],
+        ],
+        context: context,
+        order: 'sequence, id',
+      );
+      final listIds = [for (final list in lists) list['id'] as int];
+      available.addAll(lists.where((list) => configured.contains(list['id'])));
+      if (listIds.isEmpty) break;
+      for (final id in listIds) {
+        rules['$id'] = <PosRecord>[];
+      }
+      final items = await search(
+        'product.pricelist.item',
+        [
+          'pricelist_id',
+          'product_id',
+          'product_tmpl_id',
+          'categ_id',
+          'min_quantity',
+          'date_start',
+          'date_end',
+          'compute_price',
+          'fixed_price',
+          'base',
+          'base_pricelist_id',
+          'percent_price',
+          'price_discount',
+          'price_markup',
+          'price_round',
+          'price_surcharge',
+          'price_min_margin',
+          'price_max_margin',
+        ],
+        domain: [
+          ['pricelist_id', 'in', listIds],
+        ],
+        order: 'applied_on, min_quantity desc, categ_id desc, id desc',
+        context: context,
+      );
+      for (final item in items) {
+        (rules['${relation(item['pricelist_id'])}'] as List<PosRecord>).add(
+          item,
+        );
+      }
+      remaining = {
+        for (final item in items)
+          if (relation(item['base_pricelist_id']) case final int id) id,
+      }.difference(loaded);
+    }
+    return (available, rules);
   }
 
   Future<PosRecord?> send(
@@ -1025,6 +1183,7 @@ class Odoo {
       'amount_return',
       'amount_tax',
       'partner_id',
+      'pricelist_id',
       'lines',
       'payment_ids',
     ];
@@ -1044,6 +1203,7 @@ class Odoo {
       }
       if (state != 'opened') throw const SessionClosed();
       if (reviewOnly) return null;
+      await verifyOrderPricing(order, config);
       if (order['flu_refund_of'] case final int original) {
         final source = await prepareCashRefund(
           company: order['company_id'] as int,
@@ -1082,7 +1242,10 @@ class Odoo {
             ..remove('receipt_cashier')
             ..remove('receipt_original_date')
             ..remove('receipt_sold_without_session')
-            ..remove('receipt_product_units');
+            ..remove('receipt_product_units')
+            ..remove('receipt_manual_pricelist')
+            ..remove('receipt_customer_pricelist')
+            ..remove('receipt_order_discount_product');
       try {
         await call('pos.order', 'sync_flupos_order', {
           'order': wireOrder,
@@ -1108,7 +1271,10 @@ class Odoo {
         !same(saved['amount_return'], order['amount_return']) ||
         !same(saved['amount_tax'], order['amount_tax']) ||
         relation(saved['partner_id']) !=
-            (order['partner_id'] == false ? null : order['partner_id'])) {
+            (order['partner_id'] == false ? null : order['partner_id']) ||
+        ((order['receipt_manual_pricelist'] == true ||
+                order['receipt_customer_pricelist'] == true) &&
+            relation(saved['pricelist_id']) != order['pricelist_id'])) {
       throw const OdooError('Odoo devolvió un pedido que requiere revisión.');
     }
     final details = await Future.wait([
@@ -1119,6 +1285,7 @@ class Odoo {
           'product_id',
           'qty',
           'price_unit',
+          'discount',
           'refunded_orderline_id',
         ],
         'context': context,
@@ -1151,6 +1318,8 @@ class Odoo {
                 relation(remote['refunded_orderline_id']) ==
                     line['refunded_orderline_id'] &&
                 (number(remote['qty']) - number(line['qty'])).abs() < .000001 &&
+                (number(remote['discount']) - number(line['discount'])).abs() <
+                    .000001 &&
                 (number(remote['price_unit']) - number(line['price_unit']))
                         .abs() <
                     0.000001,

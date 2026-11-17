@@ -55,6 +55,28 @@ const _translations = {
     'Identificación fiscal': 'Tax ID',
     'Documento de identidad': 'Identity document',
     'Borrar búsqueda': 'Clear search',
+    'Tarifa': 'Pricelist',
+    'Cambiar tarifa': 'Change pricelist',
+    'Tarifa automática': 'Automatic pricelist',
+    'Descuento': 'Discount',
+    'Descuento global': 'Order discount',
+    'Porcentaje de descuento': 'Discount percentage',
+    'El descuento debe estar entre 0 y 100%.':
+        'The discount must be between 0 and 100%.',
+    'El descuento global no está disponible en esta caja.':
+        'Order discounts are unavailable at this register.',
+    'La tarifa seleccionada ya no está disponible en esta caja.':
+        'The selected pricelist is no longer available at this register.',
+    'Conéctate a Odoo para comprobar los permisos de precios.':
+        'Connect to Odoo to verify pricing permissions.',
+    'Tu usuario de Odoo no tiene permiso para usar esta tarifa.':
+        'Your Odoo user cannot use this pricelist.',
+    'Tu usuario de Odoo no tiene permiso para aplicar este descuento.':
+        'Your Odoo user cannot apply this discount.',
+    'Tu usuario de Odoo no tiene permiso para aplicar esta tarifa o descuento.':
+        'Your Odoo user cannot apply this pricelist or discount.',
+    'La tarifa cambió. Revisa el carrito antes de cobrar.':
+        'The pricelist changed. Review the cart before taking payment.',
     'Configuración': 'Settings',
     'Idioma': 'Language',
     'Borrar un dígito al cobrar': 'Delete one digit at checkout',

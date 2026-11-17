@@ -35,6 +35,11 @@ class Catalog {
   List<PosRecord> get categories => rows(data['categories']);
   List<PosRecord> get customers => rows(data['customers']);
   List<PosRecord> get methods => rows(data['methods']);
+  List<PosRecord> get pricelists => rows(data['pricelists'] ?? []);
+  int? get pricelistId => data['pricelist'] as int?;
+
+  Catalog withPricelist(int? id) =>
+      id == pricelistId ? this : Catalog({...data, 'pricelist': id});
   Catalog withScannedProducts(Iterable<PosRecord> scanned) {
     if (scanned.isEmpty) return this;
     final visible = products;
@@ -60,9 +65,25 @@ class Catalog {
         : '$mark $amount';
   }
 
-  double unitPrice(PosRecord product, num quantity, DateTime time) {
+  double unitPrice(PosRecord product, num quantity, DateTime time) =>
+      _unitPrice(product, quantity, time, pricelistId, {});
+
+  double _unitPrice(
+    PosRecord product,
+    num quantity,
+    DateTime time,
+    int? list,
+    Set<int?> visited,
+  ) {
+    if (!visited.add(list)) {
+      throw const FormatException('Hay una referencia circular en la tarifa.');
+    }
     final date = odooDate(time);
-    final rule = rows(data['rules']).where((r) {
+    final allRules = data['pricelist_rules'] as PosRecord?;
+    final rules = allRules == null
+        ? rows(data['rules'])
+        : rows(allRules['$list'] ?? []);
+    final rule = rules.where((r) {
       final variant = relation(r['product_id']);
       final template = relation(r['product_tmpl_id']);
       final category = relation(r['categ_id']);
@@ -72,7 +93,7 @@ class Catalog {
           (template == null ||
               template == relation(product['product_tmpl_id'])) &&
           (category == null ||
-              ids(product['category_path']).contains(category)) &&
+              ids(product['category_path'] ?? []).contains(category)) &&
           quantity >= number(r['min_quantity']) &&
           (start is! String || date.compareTo(start) >= 0) &&
           (end is! String || date.compareTo(end) <= 0);
@@ -80,9 +101,13 @@ class Catalog {
     final listPrice = number(product['lst_price']);
     if (rule == null) return listPrice;
     if (rule['compute_price'] == 'fixed') return number(rule['fixed_price']);
+    final baseId = relation(rule['base_pricelist_id']);
     final base = switch (rule['base']) {
       'list_price' => listPrice,
       'standard_price' => number(product['standard_price']),
+      'pricelist'
+          when baseId != null && allRules?.containsKey('$baseId') == true =>
+        _unitPrice(product, quantity, time, baseId, visited),
       _ => throw const FormatException(
         'La tarifa encadena otra lista de precios.',
       ),
@@ -114,19 +139,57 @@ class Catalog {
     DateTime time, {
     List<QuickSaleLine> quickItems = const [],
     Map<int, double> manualPrices = const {},
+    Map<int, double> discounts = const {},
+    double orderDiscount = 0,
   }) {
     final lines = <PosRecord>[];
     final taxes = <int, double>{};
+    final discountBases = <int?, ({PosRecord? tax, double amount})>{};
+    final discountProduct = data['order_discount_product'] as PosRecord?;
     var net = 0.0;
+    void addLine(PosRecord line, PosRecord? tax, double extended) {
+      final rate = number(tax?['amount']) / 100;
+      final base = tax?['price_include'] == true
+          ? extended / (1 + rate)
+          : extended;
+      final taxAmount = base * rate;
+      net += roundTo(base, precision);
+      if (tax != null) {
+        final id = tax['id'] as int;
+        final amount = data['global_tax'] == true
+            ? taxAmount
+            : roundTo(taxAmount, precision);
+        taxes.update(id, (value) => value + amount, ifAbsent: () => amount);
+      }
+      lines.add({
+        ...line,
+        'price_subtotal': roundTo(base, precision),
+        'price_subtotal_incl': roundTo(base + taxAmount, precision),
+        'tax_ids': [
+          [
+            6,
+            0,
+            if (tax != null) [tax['id']] else <int>[],
+          ],
+        ],
+      });
+    }
+
     final entries = [
       for (final item in cart.entries)
         (
           id: item.key,
           quantity: item.value,
           manualPrice: manualPrices[item.key],
+          discount: discounts[item.key] ?? 0.0,
         ),
       for (final item in quickItems)
-        (id: item.productId, quantity: item.quantity, manualPrice: item.price),
+        (
+          id: item.productId,
+          quantity: item.quantity,
+          manualPrice: item.price,
+          discount: item.discount,
+        ),
     ];
     for (final entry in entries) {
       final product = products.where((p) => p['id'] == entry.id).firstOrNull;
@@ -143,42 +206,69 @@ class Catalog {
           'El producto tiene un precio incompatible.',
         );
       }
-      final extended = price * entry.quantity;
-      final rate = number(tax?['amount']) / 100;
-      final base = tax?['price_include'] == true
-          ? extended / (1 + rate)
-          : extended;
-      final taxAmount = base * rate;
-      net += roundTo(base, precision);
-      if (tax != null) {
-        final id = tax['id'] as int;
-        final amount = data['global_tax'] == true
-            ? taxAmount
-            : roundTo(taxAmount, precision);
-        taxes.update(id, (value) => value + amount, ifAbsent: () => amount);
+      if (!validDiscount(entry.discount)) {
+        throw const FormatException('El descuento debe estar entre 0 y 100%.');
       }
-      lines.add({
-        'product_id': entry.id,
-        'full_product_name': product['display_name'],
-        'qty': entry.quantity,
-        'price_unit': price,
-        if (entry.manualPrice != null) 'price_type': 'manual',
-        'price_subtotal': roundTo(base, precision),
-        'price_subtotal_incl': roundTo(base + taxAmount, precision),
-        'tax_ids': [
-          [
-            6,
-            0,
-            if (tax != null) [tax['id']] else <int>[],
-          ],
-        ],
-      });
+      final extended = price * entry.quantity * (1 - entry.discount / 100);
+      if (orderDiscount > 0 &&
+          entry.id != discountProduct?['id'] &&
+          entry.id != data['tip_product']) {
+        discountBases.update(
+          tax?['id'] as int?,
+          (value) => (tax: tax, amount: value.amount + extended),
+          ifAbsent: () => (tax: tax, amount: extended),
+        );
+      }
+      addLine(
+        {
+          'product_id': entry.id,
+          'full_product_name': product['display_name'],
+          'qty': entry.quantity,
+          'price_unit': price,
+          if (entry.manualPrice != null) 'price_type': 'manual',
+          if (entry.discount > 0) 'discount': entry.discount,
+        },
+        tax,
+        extended,
+      );
+    }
+    if (!validDiscount(orderDiscount)) {
+      throw const FormatException('El descuento debe estar entre 0 y 100%.');
+    }
+    if (orderDiscount > 0) {
+      final product = discountProduct;
+      if (product == null) {
+        throw const FormatException(
+          'El descuento global no está disponible en esta caja.',
+        );
+      }
+      // POS groups global discount lines by the taxes of the eligible items.
+      for (final entry in discountBases.values) {
+        final price = -roundTo(entry.amount * orderDiscount / 100, precision);
+        if (price == 0) continue;
+        addLine(
+          {
+            'product_id': product['id'],
+            'full_product_name': product['name'],
+            'qty': 1,
+            'price_unit': price,
+            'extra_tax_data': {'discount_percentage': orderDiscount},
+          },
+          entry.tax,
+          price,
+        );
+      }
     }
     final tax = taxes.values.fold(
       0.0,
       (total, value) => total + roundTo(value, precision),
     );
-    return Quote(lines, roundTo(net, precision), roundTo(tax, precision));
+    return Quote(
+      lines,
+      roundTo(net, precision),
+      roundTo(tax, precision),
+      pricelistId: pricelistId,
+    );
   }
 
   double scaleUnitPrice(PosRecord product, {double? manualPrice}) => roundTo(
@@ -211,6 +301,9 @@ class Catalog {
   }
 }
 
+bool validDiscount(double value) =>
+    value.isFinite && value >= 0 && value <= 100;
+
 double weightPriceStep(PosRecord product, int grams) {
   final unit = (product['uom_id'] as List?)?.last.toString().toLowerCase();
   return switch (unit) {
@@ -235,10 +328,11 @@ String localTicketCode(String utcDate, int register, Object sequence) {
 }
 
 class Quote {
-  Quote(this.lines, this.net, this.tax);
+  Quote(this.lines, this.net, this.tax, {this.pricelistId});
   final List<PosRecord> lines;
   final double net;
   final double tax;
+  final int? pricelistId;
   double get total => net + tax;
 }
 
@@ -249,23 +343,32 @@ class ActiveOrder {
     List<QuickSaleLine>? quickItems,
     Map<int, PosRecord>? scannedProducts,
     Map<int, double>? manualPrices,
+    Map<int, double>? discounts,
     this.customerId,
+    this.manualPricelistId,
+    this.orderDiscount = 0,
   }) : items = items ?? {},
        quickItems = quickItems ?? [],
        scannedProducts = scannedProducts ?? {},
-       manualPrices = manualPrices ?? {};
+       manualPrices = manualPrices ?? {},
+       discounts = discounts ?? {};
 
   final int id;
   final Map<int, num> items;
   final List<QuickSaleLine> quickItems;
   final Map<int, PosRecord> scannedProducts;
   final Map<int, double> manualPrices;
+  final Map<int, double> discounts;
+  int? manualPricelistId;
+  double orderDiscount;
   bool get isEmpty => items.isEmpty && quickItems.isEmpty;
   int? customerId;
 
   factory ActiveOrder.fromJson(PosRecord data) => ActiveOrder(
     data['id'] as int,
     customerId: data['customer'] as int?,
+    manualPricelistId: data['manual_pricelist'] as int?,
+    orderDiscount: number(data['order_discount']),
     items: (data['items'] as Map<String, dynamic>).map(
       (key, value) => MapEntry(int.parse(key), value as num),
     ),
@@ -279,34 +382,53 @@ class ActiveOrder {
     manualPrices: (data['manual_prices'] as PosRecord? ?? {}).map(
       (key, value) => MapEntry(int.parse(key), number(value)),
     ),
+    discounts: (data['discounts'] as PosRecord? ?? {}).map(
+      (key, value) => MapEntry(int.parse(key), number(value)),
+    ),
   );
 
   PosRecord toJson() => {
     'id': id,
     'customer': customerId,
+    if (manualPricelistId != null) 'manual_pricelist': manualPricelistId,
+    if (orderDiscount > 0) 'order_discount': orderDiscount,
     'items': items.map((id, quantity) => MapEntry(id.toString(), quantity)),
     'quick_items': quickItems.map((item) => item.toJson()).toList(),
     if (scannedProducts.isNotEmpty)
       'scanned_products': scannedProducts.values.toList(),
     if (manualPrices.isNotEmpty)
       'manual_prices': manualPrices.map((id, price) => MapEntry('$id', price)),
+    if (discounts.isNotEmpty)
+      'discounts': discounts.map((id, discount) => MapEntry('$id', discount)),
   };
 }
 
 class QuickSaleLine {
-  const QuickSaleLine(this.productId, this.price, this.quantity);
+  const QuickSaleLine(
+    this.productId,
+    this.price,
+    this.quantity, {
+    this.discount = 0,
+  });
 
   final int productId;
   final double price;
   final int quantity;
+  final double discount;
 
   factory QuickSaleLine.fromJson(PosRecord data) => QuickSaleLine(
     data['product'] as int,
     number(data['price']),
     data['qty'] as int,
+    discount: number(data['discount']),
   );
 
-  PosRecord toJson() => {'product': productId, 'price': price, 'qty': quantity};
+  PosRecord toJson() => {
+    'product': productId,
+    'price': price,
+    'qty': quantity,
+    if (discount > 0) 'discount': discount,
+  };
 }
 
 double weightForPrice(double price, double unitPrice, double increment) {

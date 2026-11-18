@@ -162,6 +162,7 @@ class _SalePageState extends State<SalePage> {
     final rounding = number(product['uom_rounding']);
     final increment = rounding > 0 ? rounding : weightPriceStep(product, 1);
     final priceIncrement = weightPriceStep(product, register.weightGrams);
+    final defaultWeight = adding ? weightInSaleUnit(product, 1000) : null;
     try {
       final price =
           order.manualPrices[id] ??
@@ -169,13 +170,17 @@ class _SalePageState extends State<SalePage> {
       final discount = order.discounts[id] ?? 0;
       final discountedPrice = price * (1 - discount / 100);
       final byPrice = register.weightByPrice && discountedPrice > 0;
-      double weight(double value) => byPrice
-          ? weightForPrice(
-              value,
-              snapshot.scaleUnitPrice(product, manualPrice: discountedPrice),
-              priceIncrement,
-            )
-          : roundTo(value, increment);
+      double weight(double value) {
+        if (value == 0 && defaultWeight != null) return defaultWeight;
+        return byPrice
+            ? weightForPrice(
+                value,
+                snapshot.scaleUnitPrice(product, manualPrice: discountedPrice),
+                priceIncrement,
+              )
+            : roundTo(value, increment);
+      }
+
       final initial = current == null || adding
           ? ''
           : byPrice
@@ -212,6 +217,8 @@ class _SalePageState extends State<SalePage> {
               ? snapshot.currencyFormat.format
               : snapshot.formatInput,
           initial: initial,
+          allowZero: defaultWeight != null,
+          emptyAsZero: defaultWeight != null,
           preview: (value) {
             final quantity = weight(value);
             if (quantity <= 0) {

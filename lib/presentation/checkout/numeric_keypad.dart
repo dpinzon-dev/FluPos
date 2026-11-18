@@ -93,6 +93,7 @@ class NumericEntrySheet extends StatefulWidget {
     this.initial = '',
     this.decimalKey = ',',
     this.allowZero = false,
+    this.emptyAsZero = false,
   });
   final String title;
   final String productName;
@@ -104,6 +105,7 @@ class NumericEntrySheet extends StatefulWidget {
   final String initial;
   final String decimalKey;
   final bool allowZero;
+  final bool emptyAsZero;
 
   @override
   State<NumericEntrySheet> createState() => _NumericEntrySheetState();
@@ -114,7 +116,9 @@ class _NumericEntrySheetState extends State<NumericEntrySheet> {
   @override
   Widget build(BuildContext context) {
     final current = digits ?? widget.initial;
-    final value = double.tryParse(current);
+    final value = current.isEmpty && widget.emptyAsZero
+        ? 0.0
+        : double.tryParse(current);
     String? result;
     String? error;
     if (value != null && (value > 0 || (widget.allowZero && value == 0))) {

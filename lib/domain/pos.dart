@@ -304,7 +304,7 @@ class Catalog {
 bool validDiscount(double value) =>
     value.isFinite && value >= 0 && value <= 100;
 
-double weightPriceStep(PosRecord product, int grams) {
+double? weightInSaleUnit(PosRecord product, int grams) {
   final unit = (product['uom_id'] as List?)?.last.toString().toLowerCase();
   return switch (unit) {
     'g' || 'gram' || 'grams' || 'gramo' || 'gramos' => grams.toDouble(),
@@ -313,11 +313,13 @@ double weightPriceStep(PosRecord product, int grams) {
     'kilograms' ||
     'kilogramo' ||
     'kilogramos' => grams / 1000,
-    _ =>
-      number(product['uom_rounding']) > 0
-          ? number(product['uom_rounding'])
-          : .001,
+    _ => null,
   };
+}
+
+double weightPriceStep(PosRecord product, int grams) {
+  final rounding = number(product['uom_rounding']);
+  return weightInSaleUnit(product, grams) ?? (rounding > 0 ? rounding : .001);
 }
 
 String localTicketCode(String utcDate, int register, Object sequence) {

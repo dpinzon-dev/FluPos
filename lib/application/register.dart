@@ -46,6 +46,9 @@ class Register extends ChangeNotifier {
   bool connected = false;
   ThemeMode themeMode = ThemeMode.system;
   bool showCurrencySymbol = false;
+  bool showCategoryImages = false;
+  bool showCartImages = false;
+  bool hideCopDecimals = false;
   bool backspace = false;
   bool leftHanded = false;
   bool weightByPrice = false;
@@ -169,6 +172,9 @@ class Register extends ChangeNotifier {
             .firstOrNull ??
         ThemeMode.system;
     showCurrencySymbol = settings?['symbol'] == 1;
+    showCategoryImages = settings?['category_images'] == 1;
+    showCartImages = settings?['cart_images'] == 1;
+    hideCopDecimals = settings?['hide_cop_decimals'] == 1;
     backspace = settings?['backspace'] == 1;
     leftHanded = settings?['left_handed'] == 1;
     weightByPrice = settings?['weight_price'] == 1;
@@ -184,6 +190,7 @@ class Register extends ChangeNotifier {
     if (saved != null) {
       profile = jsonDecode(saved['profile'] as String) as PosRecord;
       catalog = Catalog(jsonDecode(saved['catalog'] as String) as PosRecord);
+      catalog!.data['hide_cop_decimals'] = hideCopDecimals;
       String? key;
       try {
         key = await _secrets.read(key: 'odoo_key');
@@ -423,6 +430,9 @@ class Register extends ChangeNotifier {
   Future<void> saveSettings({
     ThemeMode? theme,
     bool? symbol,
+    bool? categoryImages,
+    bool? cartImages,
+    bool? hideDecimals,
     bool? eraseDigit,
     bool? left,
     bool? weightPrice,
@@ -434,6 +444,10 @@ class Register extends ChangeNotifier {
   }) async {
     themeMode = theme ?? themeMode;
     showCurrencySymbol = symbol ?? showCurrencySymbol;
+    showCategoryImages = categoryImages ?? showCategoryImages;
+    showCartImages = cartImages ?? showCartImages;
+    hideCopDecimals = hideDecimals ?? hideCopDecimals;
+    catalog?.data['hide_cop_decimals'] = hideCopDecimals;
     backspace = eraseDigit ?? backspace;
     leftHanded = left ?? leftHanded;
     weightByPrice = weightPrice ?? weightByPrice;
@@ -454,6 +468,9 @@ class Register extends ChangeNotifier {
       'id': 1,
       'theme': themeMode.name,
       'symbol': showCurrencySymbol ? 1 : 0,
+      'category_images': showCategoryImages ? 1 : 0,
+      'cart_images': showCartImages ? 1 : 0,
+      'hide_cop_decimals': hideCopDecimals ? 1 : 0,
       'backspace': backspace ? 1 : 0,
       'left_handed': leftHanded ? 1 : 0,
       'weight_price': weightByPrice ? 1 : 0,
@@ -526,6 +543,7 @@ class Register extends ChangeNotifier {
   }
 
   Future<void> _cache(PosRecord next, Catalog fresh) async {
+    fresh.data['hide_cop_decimals'] = hideCopDecimals;
     await _db.insert('register', {
       'id': 1,
       'profile': jsonEncode(next),
@@ -1429,6 +1447,7 @@ class Register extends ChangeNotifier {
           !current.data.containsKey('available_fiscal_positions') ||
           !current.data.containsKey('receipt_customer_fields_version') ||
           !current.data.containsKey('pricelist_rules') ||
+          !current.data.containsKey('category_images_version') ||
           catalogEvent?['full'] == true ||
           (activeSession != null &&
               activeSession != current.session &&

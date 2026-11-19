@@ -2,8 +2,10 @@ import 'dart:convert';
 import 'package:flutter/material.dart';
 import 'package:flu_pos/presentation/app_language.dart';
 
-Widget productImage(Object? image) {
-  const placeholder = Center(child: Icon(Icons.inventory_2_outlined, size: 28));
+Widget productImage(Object? image, {bool showPlaceholder = true}) {
+  final placeholder = showPlaceholder
+      ? const Center(child: Icon(Icons.inventory_2_outlined, size: 28))
+      : const SizedBox.shrink();
   if (image is! String || image.isEmpty) return placeholder;
   try {
     return Image.memory(

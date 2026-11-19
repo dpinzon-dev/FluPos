@@ -116,6 +116,7 @@ class SettingsPage extends StatelessWidget {
       builder: (context, _) => ListView(
         padding: const EdgeInsets.all(16),
         children: [
+          section(context, 'Venta y cobro'),
           SwitchListTile(
             title: Text(context.tr('Borrar un dígito al cobrar')),
             subtitle: Text(context.tr('Desactivado: C borra todo el importe')),
@@ -134,17 +135,30 @@ class SettingsPage extends StatelessWidget {
             value: register.leftHanded,
             onChanged: (value) => register.saveSettings(left: value),
           ),
+          const RegisterCheckSetting(),
+          section(context, 'Moneda'),
           ListTile(
             title: Text(context.tr('Moneda de la caja')),
             subtitle: Text(register.catalog!.currency),
           ),
-          const RegisterCheckSetting(),
           SwitchListTile(
             title: Text(context.tr('Mostrar símbolo de moneda')),
             subtitle: Text(register.money(1000)),
             value: register.showCurrencySymbol,
             onChanged: (value) => register.saveSettings(symbol: value),
           ),
+          if (register.catalog!.currency == 'COP')
+            SwitchListTile(
+              title: Text(context.tr('Ocultar decimales en COP')),
+              subtitle: Text(
+                context.tr(
+                  'Los cálculos conservan los decimales. Los importes se muestran redondeados a pesos enteros.',
+                ),
+              ),
+              value: register.hideCopDecimals,
+              onChanged: (value) => register.saveSettings(hideDecimals: value),
+            ),
+          section(context, 'Apariencia e idioma'),
           ListTile(
             title: Text(context.tr('Tema')),
             trailing: DropdownButton<ThemeMode>(
@@ -180,9 +194,19 @@ class SettingsPage extends StatelessWidget {
               onChanged: (language) => register.saveSettings(locale: language),
             ),
           ),
+          SwitchListTile(
+            title: Text(context.tr('Mostrar imágenes de categorías')),
+            value: register.showCategoryImages,
+            onChanged: (value) => register.saveSettings(categoryImages: value),
+          ),
+          SwitchListTile(
+            title: Text(context.tr('Mostrar imágenes en el carrito')),
+            value: register.showCartImages,
+            onChanged: (value) => register.saveSettings(cartImages: value),
+          ),
+          section(context, 'Impresión'),
           PrinterSettings(register: register),
-          const Divider(),
-          const ListTile(title: Text('Pos Cashier Tools')),
+          section(context, 'Pos Cashier Tools'),
           SwitchListTile(
             title: Text(context.tr('Calcular peso por precio')),
             subtitle: Text(
@@ -235,6 +259,26 @@ class SettingsPage extends StatelessWidget {
               ),
             ),
         ],
+      ),
+    ),
+  );
+
+  Widget section(BuildContext context, String title) => Padding(
+    padding: const EdgeInsets.only(top: 16, bottom: 8),
+    child: DecoratedBox(
+      decoration: BoxDecoration(
+        color: Theme.of(context).colorScheme.secondaryContainer,
+        borderRadius: BorderRadius.circular(8),
+      ),
+      child: Padding(
+        padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 12),
+        child: Text(
+          context.tr(title),
+          style: Theme.of(context).textTheme.titleMedium?.copyWith(
+            color: Theme.of(context).colorScheme.onSecondaryContainer,
+            fontWeight: FontWeight.w700,
+          ),
+        ),
       ),
     ),
   );

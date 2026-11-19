@@ -1,0 +1,75 @@
+import 'package:flu_pos/application/register.dart';
+import 'package:flutter/services.dart';
+import 'package:flutter_test/flutter_test.dart';
+import 'package:sqflite/sqflite.dart';
+
+void main() {
+  testWidgets(
+    'migra ajustes anteriores y conserva las opciones de visualización',
+    (tester) async {
+      databaseFactory = databaseFactorySqflitePlugin;
+      addTearDown(() => databaseFactory = null);
+      final messenger =
+          TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger;
+      const channel = MethodChannel('com.tekartik.sqflite');
+      final migrations = <String>[];
+      Map<String, Object?>? settings;
+      messenger.setMockMethodCallHandler(channel, (call) async {
+        switch (call.method) {
+          case 'getDatabasesPath':
+            return 'D:/flupos-display-settings-test';
+          case 'openDatabase':
+            return {'id': 1};
+          case 'query':
+            final sql = call.arguments['sql'] as String;
+            if (sql == 'PRAGMA user_version') {
+              return [
+                {'user_version': 9},
+              ];
+            }
+            if (sql.contains('FROM settings') && settings != null) {
+              return [settings!];
+            }
+            return <Map<String, Object?>>[];
+          case 'execute':
+            final sql = call.arguments['sql'] as String;
+            if (sql.startsWith('ALTER TABLE settings')) migrations.add(sql);
+            return call.arguments['inTransaction'] == true
+                ? {'transactionId': 1}
+                : null;
+          case 'insert':
+            final sql = call.arguments['sql'] as String;
+            final columns = RegExp(
+              r'\(([^)]+)\) VALUES',
+            ).firstMatch(sql)!.group(1)!.split(',').map((key) => key.trim());
+            settings = Map.fromIterables(
+              columns,
+              (call.arguments['arguments'] as List).cast<Object?>(),
+            );
+            return 1;
+          default:
+            throw StateError('Unexpected database call: ${call.method}');
+        }
+      });
+      addTearDown(() => messenger.setMockMethodCallHandler(channel, null));
+      final register = Register();
+      addTearDown(register.dispose);
+      await register.open();
+      expect(migrations, hasLength(3));
+      expect(register.showCategoryImages, isFalse);
+      expect(register.showCartImages, isFalse);
+      expect(register.hideCopDecimals, isFalse);
+      await register.saveSettings(
+        categoryImages: true,
+        cartImages: true,
+        hideDecimals: true,
+      );
+      final restored = Register();
+      addTearDown(restored.dispose);
+      await restored.open();
+      expect(restored.showCategoryImages, isTrue);
+      expect(restored.showCartImages, isTrue);
+      expect(restored.hideCopDecimals, isTrue);
+    },
+  );
+}

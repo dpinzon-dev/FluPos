@@ -948,6 +948,7 @@ class Odoo {
         'parent_id',
         'sequence',
         'color',
+        'image_128',
       ], order: 'sequence, name, id'),
       _catalogCustomers(company, context),
       search(
@@ -1077,6 +1078,7 @@ class Odoo {
       'product_taxes': rows(results[6]),
       'product_category_paths': rows(results[7]),
       'categories': results[3],
+      'category_images_version': 1,
       'receipt_customer_fields_version': 1,
       'customers': results[4],
       'methods': methods,

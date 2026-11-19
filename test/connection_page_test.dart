@@ -30,7 +30,7 @@ void main() {
             final statement = call.arguments['sql'] as String;
             if (statement == 'PRAGMA user_version') {
               return [
-                {'user_version': 9},
+                {'user_version': 10},
               ];
             }
             if (statement.contains('FROM register')) {

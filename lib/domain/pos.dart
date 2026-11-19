@@ -59,7 +59,11 @@ class Catalog {
 
   String money(num value, {bool symbol = false}) {
     final mark = symbol ? data['symbol'] as String? ?? currency : currency;
-    final amount = currencyFormat.format(value.toStringAsFixed(decimals));
+    final displayedDecimals =
+        currency == 'COP' && data['hide_cop_decimals'] == true ? 0 : decimals;
+    final amount = currencyFormat.format(
+      value.toStringAsFixed(displayedDecimals),
+    );
     return symbol && data['symbol_position'] == 'after'
         ? '$amount $mark'
         : '$mark $amount';

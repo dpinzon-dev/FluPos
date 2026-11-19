@@ -88,6 +88,17 @@ const _translations = {
     'La tarifa cambió. Revisa el carrito antes de cobrar.':
         'The pricelist changed. Review the cart before taking payment.',
     'Configuración': 'Settings',
+    'Venta y cobro': 'Sales and payment',
+    'Moneda': 'Currency',
+    'Apariencia e idioma': 'Appearance and language',
+    'Impresión': 'Printing',
+    'Mostrar imágenes de categorías': 'Show category images',
+    'Mostrar imágenes en el carrito': 'Show images in the cart',
+    'Ocultar decimales en COP': 'Hide COP decimal places',
+    'Los cálculos conservan los decimales. Los importes se muestran redondeados a pesos enteros.':
+        'Calculations retain decimal places. Amounts are displayed rounded to whole pesos.',
+    'Abrir caja': 'Open cash drawer',
+    'Apertura de caja enviada.': 'Cash drawer opening request sent.',
     'Idioma': 'Language',
     'Borrar un dígito al cobrar': 'Delete one digit at checkout',
     'Desactivado: C borra todo el importe': 'Off: C clears the amount',

@@ -483,6 +483,12 @@ void main() {
               'parent_id': [1, 'Categoría 1'],
               'color': 8,
             },
+            {
+              'id': 11,
+              'name': 'Tercer nivel',
+              'parent_id': [10, 'Subcategoría'],
+              'color': 3,
+            },
           ],
           'products': [
             for (var id = 1; id <= 24; id++)
@@ -508,6 +514,7 @@ void main() {
       final first = find.widgetWithText(ChoiceChip, 'Categoría 1');
       final last = find.widgetWithText(ChoiceChip, 'Categoría 8');
       final child = find.widgetWithText(ChoiceChip, 'Subcategoría');
+      final grandchild = find.widgetWithText(ChoiceChip, 'Tercer nivel');
       final all = find.widgetWithText(ChoiceChip, 'Todos');
 
       expect(last.hitTestable(), findsOneWidget);
@@ -539,6 +546,21 @@ void main() {
         const Color(0xFFEE2D2D),
       );
       expect(tester.widget<ChoiceChip>(first).side?.width, 2);
+      expect(grandchild, findsNothing);
+      await tester.tap(child);
+      await tester.pumpAndSettle();
+      expect(grandchild, findsOneWidget);
+      expect(
+        tester.getTopLeft(grandchild).dy,
+        greaterThan(tester.getBottomLeft(child).dy),
+      );
+      await tester.ensureVisible(grandchild);
+      await tester.pumpAndSettle();
+      await tester.tap(grandchild);
+      await tester.pumpAndSettle();
+      expect(tester.widget<ChoiceChip>(grandchild).selected, isTrue);
+      await tester.ensureVisible(first);
+      await tester.pumpAndSettle();
       await tester.tap(first);
       await tester.pumpAndSettle();
       expect(child, findsNothing);

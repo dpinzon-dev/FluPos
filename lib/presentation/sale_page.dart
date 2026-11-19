@@ -695,8 +695,7 @@ class _SalePageState extends State<SalePage> {
     final path = navigation.path(category);
     final selected = path.lastOrNull;
     final subcategories = [
-      if (path.isNotEmpty) ...navigation.children(path.first),
-      for (final parent in path.skip(1)) ...navigation.children(parent),
+      for (final parent in path) navigation.children(parent).toList(),
     ];
     final available =
         catalog.products
@@ -770,21 +769,25 @@ class _SalePageState extends State<SalePage> {
                                   row['name'] as String,
                                   row['id'] as int,
                                   colorIndex: row['color'],
+                                  image: row['image_128'],
                                   active: path.firstOrNull == row['id'],
                                 ),
                             ],
                           ),
-                          if (subcategories.isNotEmpty) ...[
-                            const SizedBox(height: 4),
+                          for (final level in subcategories.where(
+                            (level) => level.isNotEmpty,
+                          )) ...[
+                            const Divider(height: 12),
                             Wrap(
                               spacing: 8,
                               runSpacing: 2,
                               children: [
-                                for (final row in subcategories)
+                                for (final row in level)
                                   categoryChip(
                                     row['name'] as String,
                                     row['id'] as int,
                                     colorIndex: row['color'],
+                                    image: row['image_128'],
                                     active: path.skip(1).contains(row['id']),
                                     parent: relation(row['parent_id']),
                                   ),
@@ -880,6 +883,7 @@ class _SalePageState extends State<SalePage> {
     String name,
     int? id, {
     Object? colorIndex,
+    Object? image,
     required bool active,
     int? parent,
   }) {
@@ -891,6 +895,12 @@ class _SalePageState extends State<SalePage> {
         : Colors.white;
     return ChoiceChip(
       label: Text(name),
+      avatar: register.showCategoryImages && image is String && image.isNotEmpty
+          ? ClipRRect(
+              borderRadius: BorderRadius.circular(4),
+              child: productImage(image, showPlaceholder: false),
+            )
+          : null,
       backgroundColor: color,
       selectedColor: color,
       labelStyle: foreground == null ? null : TextStyle(color: foreground),
@@ -1042,6 +1052,7 @@ class _SalePageState extends State<SalePage> {
         format: snapshot.formatInput,
         initial: initial > 0 ? initial.toStringAsFixed(2) : '',
         allowZero: true,
+        emptyAsZero: true,
         preview: (value) {
           if (!validDiscount(value)) {
             throw const FormatException(
@@ -1076,19 +1087,40 @@ class _SalePageState extends State<SalePage> {
     return Padding(
       padding: const EdgeInsets.only(top: 6),
       child: Row(
-        crossAxisAlignment: CrossAxisAlignment.end,
+        crossAxisAlignment: CrossAxisAlignment.start,
         children: [
           Expanded(
-            child: InkWell(
-              onLongPress: register.saving
-                  ? null
-                  : () => editCartPrice(line, product, quickItem),
-              child: Padding(
-                padding: const EdgeInsets.symmetric(vertical: 4),
-                child: Text(
-                  '${context.tr('Und.')} ${register.money(grossUnit)} × ${quantityLabel(number(line['qty']))}',
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                InkWell(
+                  onLongPress: register.saving
+                      ? null
+                      : () => editCartPrice(line, product, quickItem),
+                  child: Padding(
+                    padding: const EdgeInsets.symmetric(vertical: 4),
+                    child: Text(
+                      '${context.tr('Und.')} ${register.money(grossUnit)} × ${quantityLabel(number(line['qty']))}',
+                    ),
+                  ),
                 ),
-              ),
+                if ((register.canDiscountLine && register.canSell) ||
+                    number(line['discount']) > 0)
+                  TextButton.icon(
+                    onPressed: register.saving
+                        ? null
+                        : () => editDiscount(
+                            product: product,
+                            quickItem: quickItem,
+                          ),
+                    icon: const Icon(Icons.percent, size: 18),
+                    label: Text(
+                      number(line['discount']) > 0
+                          ? '${context.tr('Descuento')} · ${percent(number(line['discount']))}%'
+                          : context.tr('Descuento'),
+                    ),
+                  ),
+              ],
             ),
           ),
           const SizedBox(width: 8),
@@ -1388,33 +1420,30 @@ class _SalePageState extends State<SalePage> {
         ),
         Padding(
           padding: const EdgeInsets.fromLTRB(16, 0, 16, 12),
-          child: line == null
-              ? Text(context.tr('Revisa el precio'))
-              : linePrices(line, product, quickItem: quickItem),
-        ),
-        if ((register.canDiscountLine && register.canSell) ||
-            (quickItem?.discount ??
-                    register.activeOrder.discounts[product['id']] ??
-                    0) >
-                0)
-          Align(
-            alignment: AlignmentDirectional.centerStart,
-            child: Padding(
-              padding: const EdgeInsets.only(left: 12, right: 12, bottom: 4),
-              child: TextButton.icon(
-                onPressed: register.saving
-                    ? null
-                    : () =>
-                          editDiscount(product: product, quickItem: quickItem),
-                icon: const Icon(Icons.percent, size: 18),
-                label: Text(
-                  number(line?['discount']) > 0
-                      ? '${context.tr('Descuento')} · ${percent(number(line?['discount']))}%'
-                      : context.tr('Descuento'),
+          child: Row(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              if (register.showCartImages) ...[
+                Padding(
+                  padding: const EdgeInsets.only(top: 6),
+                  child: ClipRRect(
+                    borderRadius: BorderRadius.circular(8),
+                    child: SizedBox.square(
+                      dimension: 64,
+                      child: productImage(product['image_128']),
+                    ),
+                  ),
                 ),
+                const SizedBox(width: 12),
+              ],
+              Expanded(
+                child: line == null
+                    ? Text(context.tr('Revisa el precio'))
+                    : linePrices(line, product, quickItem: quickItem),
               ),
-            ),
+            ],
           ),
+        ),
       ],
     ),
   );

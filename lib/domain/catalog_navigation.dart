@@ -36,6 +36,88 @@ class CatalogNavigation {
       ids(
         product['pos_categ_ids'],
       ).any((id) => id == category || path(id).contains(category));
+
+  List<List<PosRecord>> productGroups(
+    Catalog catalog, {
+    int? category,
+    String search = '',
+  }) {
+    final query = search.trim().toLowerCase();
+    final matching = catalog.products
+        .where(
+          (product) =>
+              includes(product, category) &&
+              [
+                product['name'],
+                product['display_name'],
+                product['default_code'],
+                product['barcode'],
+              ].whereType<String>().any(
+                (value) => value.toLowerCase().contains(query),
+              ),
+        )
+        .toList();
+    matching.sort(
+      query.isEmpty
+          ? comparePosProducts
+          : (a, b) => comparePosSearchResults(a, b, query),
+    );
+    if (catalog.data['group_products_by_category'] != true) {
+      return matching.isEmpty ? [] : [matching];
+    }
+    final visibleCategories = visible.toList();
+    final categoryOrder = {
+      for (var index = 0; index < visibleCategories.length; index++)
+        visibleCategories[index]['id']: index,
+    };
+    final categories =
+        visibleCategories
+            .where(
+              (row) =>
+                  category == null || path(row['id'] as int).contains(category),
+            )
+            .toList()
+          ..sort((a, b) {
+            final parent = (relation(a['parent_id']) == null ? 0 : 1).compareTo(
+              relation(b['parent_id']) == null ? 0 : 1,
+            );
+            if (parent != 0) return parent;
+            final sequence = number(
+              a['sequence'],
+            ).compareTo(number(b['sequence']));
+            return sequence != 0
+                ? sequence
+                : categoryOrder[a['id']]!.compareTo(categoryOrder[b['id']]!);
+          });
+    final grouped = <int, List<PosRecord>>{};
+    for (final product in matching) {
+      final productCategories = ids(product['pos_categ_ids'] ?? []);
+      for (final id in productCategories.isEmpty ? [0] : productCategories) {
+        grouped.putIfAbsent(id, () => []).add(product);
+      }
+    }
+    return [
+      for (final group in categories) ?grouped[group['id']],
+      if (category == null) ?grouped[0],
+    ];
+  }
+}
+
+int comparePosSearchResults(PosRecord a, PosRecord b, String query) {
+  final favorite = (b['is_favorite'] == true ? 1 : 0).compareTo(
+    a['is_favorite'] == true ? 1 : 0,
+  );
+  if (favorite != 0) return favorite;
+  final firstName = (a['name'] ?? a['display_name']).toString().toLowerCase();
+  final secondName = (b['name'] ?? b['display_name']).toString().toLowerCase();
+  final first = firstName.indexOf(query);
+  final second = secondName.indexOf(query);
+  final nameMatch = (first == -1 ? 1 : 0).compareTo(second == -1 ? 1 : 0);
+  if (nameMatch != 0) return nameMatch;
+  final position = first.compareTo(second);
+  if (position != 0) return position;
+  final name = firstName.compareTo(secondName);
+  return name != 0 ? name : number(a['id']).compareTo(number(b['id']));
 }
 
 int comparePosProducts(PosRecord a, PosRecord b) {

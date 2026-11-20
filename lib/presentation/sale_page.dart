@@ -697,19 +697,11 @@ class _SalePageState extends State<SalePage> {
     final subcategories = [
       for (final parent in path) navigation.children(parent).toList(),
     ];
-    final available =
-        catalog.products
-            .where(
-              (p) =>
-                  navigation.includes(p, selected) &&
-                  [
-                    p['display_name'],
-                    p['default_code'],
-                    p['barcode'],
-                  ].any((v) => v is String && v.toLowerCase().contains(query)),
-            )
-            .toList()
-          ..sort(comparePosProducts);
+    final groups = navigation.productGroups(
+      catalog,
+      category: selected,
+      search: query,
+    );
     return Padding(
       padding: const EdgeInsets.fromLTRB(16, 12, 16, 0),
       child: Column(
@@ -749,7 +741,10 @@ class _SalePageState extends State<SalePage> {
                 final columns = (width / 220).ceil().clamp(1, 20);
                 final tileWidth = (width - spacing * (columns - 1)) / columns;
                 return CustomScrollView(
-                  semanticChildCount: available.length,
+                  semanticChildCount: groups.fold<int>(
+                    0,
+                    (count, group) => count + group.length,
+                  ),
                   slivers: [
                     SliverToBoxAdapter(
                       child: Column(
@@ -798,7 +793,7 @@ class _SalePageState extends State<SalePage> {
                         ],
                       ),
                     ),
-                    if (available.isEmpty)
+                    if (groups.isEmpty)
                       SliverFillRemaining(
                         hasScrollBody: false,
                         child: Center(
@@ -808,19 +803,29 @@ class _SalePageState extends State<SalePage> {
                         ),
                       )
                     else
-                      SliverGrid.builder(
-                        gridDelegate: SliverGridDelegateWithFixedCrossAxisCount(
-                          crossAxisCount: columns,
-                          mainAxisExtent:
-                              tileWidth +
-                              102 * MediaQuery.textScalerOf(context).scale(1),
-                          mainAxisSpacing: spacing,
-                          crossAxisSpacing: spacing,
+                      for (final group in groups) ...[
+                        if (group != groups.first)
+                          const SliverToBoxAdapter(
+                            child: SizedBox(height: spacing),
+                          ),
+                        SliverGrid.builder(
+                          gridDelegate:
+                              SliverGridDelegateWithFixedCrossAxisCount(
+                                crossAxisCount: columns,
+                                mainAxisExtent:
+                                    tileWidth +
+                                    102 *
+                                        MediaQuery.textScalerOf(
+                                          context,
+                                        ).scale(1),
+                                mainAxisSpacing: spacing,
+                                crossAxisSpacing: spacing,
+                              ),
+                          itemCount: group.length,
+                          itemBuilder: (context, index) =>
+                              productTile(group[index], pricing),
                         ),
-                        itemCount: available.length,
-                        itemBuilder: (context, index) =>
-                            productTile(available[index], pricing),
-                      ),
+                      ],
                   ],
                 );
               },

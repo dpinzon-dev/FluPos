@@ -1448,6 +1448,7 @@ class Register extends ChangeNotifier {
           !current.data.containsKey('receipt_customer_fields_version') ||
           !current.data.containsKey('pricelist_rules') ||
           !current.data.containsKey('category_images_version') ||
+          current.data['catalog_order_version'] != 2 ||
           catalogEvent?['full'] == true ||
           (activeSession != null &&
               activeSession != current.session &&
@@ -1529,7 +1530,7 @@ class Register extends ChangeNotifier {
     while (listener == _catalogListener) {
       try {
         final current = catalog!;
-        final after = current.data['catalog_order_version'] == 1
+        final after = current.data['catalog_order_version'] == 2
             ? current.data['catalog_cursor'] as int?
             : null;
         final event = await odoo.catalogChanges(current.config, after);

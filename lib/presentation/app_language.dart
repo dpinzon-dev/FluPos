@@ -62,6 +62,8 @@ const _translations = {
     'Imprimir logo en Bluetooth': 'Print logo over Bluetooth',
     'Cliente': 'Customer',
     'Agregar peso': 'Add weight',
+    'Restar 1 kg': 'Subtract 1 kg',
+    'Sumar 1 kg': 'Add 1 kg',
     'Identificación fiscal': 'Tax ID',
     'Documento de identidad': 'Identity document',
     'Borrar búsqueda': 'Clear search',

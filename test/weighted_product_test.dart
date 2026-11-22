@@ -8,7 +8,7 @@ import 'package:flutter_test/flutter_test.dart';
 
 class _Register extends Register {
   @override
-  void setWeight(int id, double weight) {
+  void setWeight(int id, double weight, {bool preserveMinimum = false}) {
     cart[id] = weight;
     notifyListeners();
   }

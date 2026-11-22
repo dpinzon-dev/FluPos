@@ -350,6 +350,7 @@ class ActiveOrder {
     Map<int, PosRecord>? scannedProducts,
     Map<int, double>? manualPrices,
     Map<int, double>? discounts,
+    Map<int, double>? minimumWeights,
     this.customerId,
     this.manualPricelistId,
     this.orderDiscount = 0,
@@ -357,7 +358,8 @@ class ActiveOrder {
        quickItems = quickItems ?? [],
        scannedProducts = scannedProducts ?? {},
        manualPrices = manualPrices ?? {},
-       discounts = discounts ?? {};
+       discounts = discounts ?? {},
+       minimumWeights = minimumWeights ?? {};
 
   final int id;
   final Map<int, num> items;
@@ -365,6 +367,7 @@ class ActiveOrder {
   final Map<int, PosRecord> scannedProducts;
   final Map<int, double> manualPrices;
   final Map<int, double> discounts;
+  final Map<int, double> minimumWeights;
   int? manualPricelistId;
   double orderDiscount;
   bool get isEmpty => items.isEmpty && quickItems.isEmpty;
@@ -391,6 +394,9 @@ class ActiveOrder {
     discounts: (data['discounts'] as PosRecord? ?? {}).map(
       (key, value) => MapEntry(int.parse(key), number(value)),
     ),
+    minimumWeights: (data['minimum_weights'] as PosRecord? ?? {}).map(
+      (key, value) => MapEntry(int.parse(key), number(value)),
+    ),
   );
 
   PosRecord toJson() => {
@@ -406,6 +412,10 @@ class ActiveOrder {
       'manual_prices': manualPrices.map((id, price) => MapEntry('$id', price)),
     if (discounts.isNotEmpty)
       'discounts': discounts.map((id, discount) => MapEntry('$id', discount)),
+    if (minimumWeights.isNotEmpty)
+      'minimum_weights': minimumWeights.map(
+        (id, weight) => MapEntry('$id', weight),
+      ),
   };
 }
 

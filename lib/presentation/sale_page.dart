@@ -248,7 +248,11 @@ class _SalePageState extends State<SalePage> {
       }
       final entered = weight(value);
       if (scanned) return register.addScannedProduct(product, weight: entered);
-      register.setWeight(id, adding ? number(current) + entered : entered);
+      register.setWeight(
+        id,
+        adding ? number(current) + entered : entered,
+        preserveMinimum: adding,
+      );
       return true;
     } on FormatException catch (error) {
       if (mounted) message(error.message);
@@ -1130,13 +1134,52 @@ class _SalePageState extends State<SalePage> {
           ),
           const SizedBox(width: 8),
           Expanded(
-            child: Text(
-              register.money(number(line['price_subtotal_incl'])),
-              textAlign: TextAlign.end,
-              style: theme.textTheme.titleMedium?.copyWith(
-                color: theme.colorScheme.primary,
-                fontWeight: FontWeight.w800,
-              ),
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.end,
+              children: [
+                Text(
+                  register.money(number(line['price_subtotal_incl'])),
+                  textAlign: TextAlign.end,
+                  style: theme.textTheme.titleMedium?.copyWith(
+                    color: theme.colorScheme.primary,
+                    fontWeight: FontWeight.w800,
+                  ),
+                ),
+                if (product['to_weight'] == true &&
+                    weightInSaleUnit(product, 1000) != null)
+                  Row(
+                    mainAxisSize: MainAxisSize.min,
+                    children: [
+                      IconButton(
+                        tooltip: context.tr('Restar 1 kg'),
+                        icon: const Icon(Icons.remove_circle_outline),
+                        onPressed:
+                            register.saving ||
+                                !register.canSell ||
+                                number(line['qty']) <=
+                                    register.minimumWeight(
+                                          product['id'] as int,
+                                        ) +
+                                        .000001
+                            ? null
+                            : () => register.changeWeight(
+                                product['id'] as int,
+                                -1,
+                              ),
+                      ),
+                      IconButton(
+                        tooltip: context.tr('Sumar 1 kg'),
+                        icon: const Icon(Icons.add_circle_outline),
+                        onPressed: register.saving || !register.canSell
+                            ? null
+                            : () => register.changeWeight(
+                                product['id'] as int,
+                                1,
+                              ),
+                      ),
+                    ],
+                  ),
+              ],
             ),
           ),
         ],

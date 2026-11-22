@@ -134,8 +134,12 @@ class Register extends ChangeNotifier {
     if (!catalog!.products.any((row) => row['id'] == id)) {
       activeOrder.scannedProducts[id] = product;
     }
-    cart[id] = quantity;
-    _ordersChanged();
+    if (product['to_weight'] == true) {
+      setWeight(id, quantity.toDouble(), preserveMinimum: true);
+    } else {
+      cart[id] = quantity;
+      _ordersChanged();
+    }
     return true;
   }
 
@@ -664,9 +668,45 @@ class Register extends ChangeNotifier {
     _ordersChanged();
   }
 
-  void setWeight(int id, double weight) {
+  void setWeight(int id, double weight, {bool preserveMinimum = false}) {
     if (saving || requiresSignIn || !weight.isFinite || weight <= 0) return;
+    final product = saleCatalog.products
+        .where((p) => p['id'] == id)
+        .firstOrNull;
+    final kilogram = product == null ? null : weightInSaleUnit(product, 1000);
+    if (kilogram != null) {
+      final original = preserveMinimum ? number(cart[id] ?? weight) : weight;
+      if (!preserveMinimum || !activeOrder.minimumWeights.containsKey(id)) {
+        activeOrder.minimumWeights[id] = original;
+      }
+    }
     cart[id] = weight;
+    _ordersChanged();
+  }
+
+  double minimumWeight(int id) =>
+      activeOrder.minimumWeights[id] ?? number(cart[id]);
+
+  void changeWeight(int id, int direction) {
+    if (saving || !canSell || (direction != -1 && direction != 1)) return;
+    final product = saleCatalog.products
+        .where((p) => p['id'] == id)
+        .firstOrNull;
+    if (product == null ||
+        product['to_weight'] != true ||
+        !cart.containsKey(id)) {
+      return;
+    }
+    final kilogram = weightInSaleUnit(product, 1000);
+    if (kilogram == null) return;
+    final minimum = minimumWeight(id);
+    final requested = number(cart[id]) + direction * kilogram;
+    final next = double.parse(
+      (requested < minimum ? minimum : requested).toStringAsFixed(6),
+    );
+    if (next == cart[id]) return;
+    activeOrder.minimumWeights.putIfAbsent(id, () => minimum);
+    cart[id] = next;
     _ordersChanged();
   }
 
@@ -736,6 +776,7 @@ class Register extends ChangeNotifier {
     activeOrder.scannedProducts.remove(id);
     activeOrder.manualPrices.remove(id);
     activeOrder.discounts.remove(id);
+    activeOrder.minimumWeights.remove(id);
     _ordersChanged();
   }
 

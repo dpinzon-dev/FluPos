@@ -471,7 +471,7 @@ ${paragraphs(receiptHeading(context).skip(1).toList())}
           ),
           const SizedBox(height: 4),
           Text(
-            '${context.tr(cashPayment ? 'Efectivo recibido' : 'Recibido')}: '
+            '${context.tr(cashPayment && rows(order['receipt_payments'] ?? []).length <= 1 ? 'Efectivo recibido' : 'Recibido')}: '
             '${money(number(order['amount_paid']) + number(order['amount_return']))}',
             textAlign: TextAlign.center,
             style: Theme.of(context).textTheme.bodyMedium?.copyWith(

@@ -1238,6 +1238,7 @@ class Odoo {
           {...order, 'amount_return': -number(order['amount_return'])}
             ..remove('flu_refund_of')
             ..remove('receipt_method')
+            ..remove('receipt_payments')
             ..remove('receipt_rounding')
             ..remove('receipt_before_rounding')
             ..remove('receipt_local_code')
@@ -1305,7 +1306,9 @@ class Odoo {
     final lines = (order['lines'] as List)
         .map((command) => command[2] as PosRecord)
         .toList();
-    final payment = (order['payment_ids'] as List).single[2] as PosRecord;
+    final payments = (order['payment_ids'] as List)
+        .map((command) => command[2] as PosRecord)
+        .toList();
     final change = number(order['amount_return']);
     final receipts = remotePayments
         .where((p) => p['is_change'] != true)
@@ -1329,11 +1332,16 @@ class Odoo {
                     0.000001,
           ),
         ) ||
-        receipts.length != 1 ||
-        receipts.single['uuid'] != payment['uuid'] ||
-        relation(receipts.single['payment_method_id']) !=
-            payment['payment_method_id'] ||
-        !same(receipts.single['amount'], payment['amount']) ||
+        receipts.length != payments.length ||
+        !payments.every(
+          (payment) => receipts.any(
+            (receipt) =>
+                receipt['uuid'] == payment['uuid'] &&
+                relation(receipt['payment_method_id']) ==
+                    payment['payment_method_id'] &&
+                same(receipt['amount'], payment['amount']),
+          ),
+        ) ||
         (change == 0
             ? returns.isNotEmpty
             : returns.length != 1 ||

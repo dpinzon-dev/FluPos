@@ -9,7 +9,7 @@ import 'package:flu_pos/presentation/connection/connection_page.dart';
 import 'package:flu_pos/presentation/catalog/scanner_page.dart';
 import 'package:flu_pos/presentation/catalog/product_tile_assets.dart';
 import 'package:flu_pos/presentation/checkout/customer_picker.dart';
-import 'package:flu_pos/presentation/checkout/payment_sheet.dart';
+import 'package:flu_pos/presentation/checkout/payment_page.dart';
 import 'package:flu_pos/presentation/checkout/receipt_page.dart';
 import 'package:flu_pos/presentation/orders/order_history_page.dart';
 import 'package:flu_pos/presentation/settings/settings_page.dart';
@@ -353,26 +353,25 @@ class _SalePageState extends State<SalePage> {
       if (acceptedClosed && !await confirmClosedSale()) return;
       if (!mounted) return;
       final quote = register.quote(snapshot, time);
-      final payment = await showModalBottomSheet<PosRecord>(
-        context: context,
-        showDragHandle: true,
-        isScrollControlled: true,
-        builder: (_) => PaymentSheet(
-          catalog: snapshot,
-          quote: quote,
-          backspace: register.backspace,
-          symbol: register.showCurrencySymbol,
+      final payment = await Navigator.of(context).push<List<PaymentPart>>(
+        MaterialPageRoute(
+          builder: (_) => PaymentPage(
+            catalog: snapshot,
+            quote: quote,
+            backspace: register.backspace,
+            symbol: register.showCurrencySymbol,
+          ),
         ),
       );
       if (!mounted || payment == null) return;
-      final method = payment['method'] as PosRecord;
+      final method = payment.first.method;
       Future<PosRecord?> save({required bool withoutSession}) =>
           register.checkout(
             snapshot,
             quote,
             method,
             partner,
-            tendered: payment['received'] as double,
+            payments: payment,
             acceptClosedSession: withoutSession,
           );
       PosRecord? order;
@@ -395,7 +394,7 @@ class _SalePageState extends State<SalePage> {
         showReceipt(
           order,
           confirmation: true,
-          cashPayment: method['type'] == 'cash',
+          cashPayment: payment.any((p) => p.method['type'] == 'cash'),
         );
       }
     } catch (error) {
@@ -469,15 +468,19 @@ class _SalePageState extends State<SalePage> {
     icon: const Icon(Icons.qr_code_scanner),
     onPressed: register.saving
         ? null
-        : () => Navigator.of(context).push(
-            MaterialPageRoute<void>(
-              builder: (_) => ScannerPage(
-                register: register,
-                onWeightedProduct: (product) =>
-                    editWeight(product, adding: true, scanned: true),
-              ),
-            ),
-          ),
+        : () => Navigator.of(context)
+              .push<bool>(
+                MaterialPageRoute<bool>(
+                  builder: (_) => ScannerPage(
+                    register: register,
+                    onWeightedProduct: (product) =>
+                        editWeight(product, adding: true, scanned: true),
+                  ),
+                ),
+              )
+              .then((backToCart) {
+                if (mounted && backToCart == true) setState(() => tab = 1);
+              }),
   );
 
   @override

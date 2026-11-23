@@ -168,6 +168,17 @@ const _translations = {
     'Producto retirado del catálogo': 'Product removed from catalogue',
     'Cobrar': 'Take payment',
     'Método de pago': 'Payment method',
+    'Agregar método de pago': 'Add payment method',
+    'Quitar pago': 'Remove payment',
+    'Importe del pago': 'Payment amount',
+    'Pago mixto': 'Split payment',
+    'Revisa los importes de los pagos.': 'Review the payment amounts.',
+    'El método de pago no está disponible en esta caja.':
+        'The payment method is unavailable at this register.',
+    'Los pagos deben cubrir el total y el cambio debe corresponder al efectivo.':
+        'Payments must cover the total and change must be covered by cash.',
+    'Volver al carrito': 'Return to cart',
+    'Precio unitario · {amount}': 'Unit price · {amount}',
     'Total a pagar': 'Total due',
     'Total antes del redondeo': 'Total before rounding',
     'Redondeo': 'Rounding',

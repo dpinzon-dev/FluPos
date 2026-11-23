@@ -455,6 +455,63 @@ double weightForPrice(double price, double unitPrice, double increment) {
   return weight < increment ? increment : weight;
 }
 
+typedef PaymentPart = ({PosRecord method, double amount});
+
+class PaymentSummary {
+  PaymentSummary(Catalog catalog, Quote quote, List<PaymentPart> payments) {
+    if (payments.any((p) => !p.amount.isFinite || p.amount < 0)) {
+      throw const FormatException('Revisa los importes de los pagos.');
+    }
+    final nonCash = payments
+        .where((p) => p.method['type'] != 'cash')
+        .fold(0.0, (sum, p) => sum + p.amount);
+    cash = payments
+        .where((p) => p.method['type'] == 'cash')
+        .fold(0.0, (sum, p) => sum + p.amount);
+    received = roundTo(nonCash + cash, catalog.precision);
+    final rounding = catalog.data['rounding'] as PosRecord?;
+    due = quote.total;
+    if (rounding != null) {
+      final onlyCash = catalog.data['cash_only'] == true;
+      if (!onlyCash || payments.any((p) => p.method['type'] == 'cash')) {
+        final residual = onlyCash ? quote.total - nonCash : quote.total;
+        due =
+            (onlyCash ? nonCash : 0) +
+            roundTo(
+              residual,
+              number(rounding['rounding']),
+              rounding['rounding_method'] as String,
+            );
+      }
+    }
+    due = roundTo(due, catalog.precision);
+    adjustment = roundTo(due - quote.total, catalog.precision);
+    remaining = roundTo(due > received ? due - received : 0, catalog.precision);
+    change = roundTo(received > due ? received - due : 0, catalog.precision);
+    final methods = payments.map((p) => p.method['id']).toSet();
+    valid =
+        payments.isNotEmpty &&
+        methods.length == payments.length &&
+        payments.where((p) => p.method['type'] == 'cash').length <= 1 &&
+        payments.every(
+          (p) => p.amount > 0 || (due == 0 && payments.length == 1),
+        ) &&
+        nonCash <=
+            (catalog.data['cash_only'] == true ? quote.total : due) +
+                catalog.precision / 2 &&
+        change <= cash + catalog.precision / 2 &&
+        remaining == 0;
+  }
+
+  late final double cash;
+  late final double received;
+  late double due;
+  late final double adjustment;
+  late final double remaining;
+  late final double change;
+  late final bool valid;
+}
+
 PosRecord paidOrder({
   required Catalog catalog,
   required Quote quote,
@@ -463,13 +520,42 @@ PosRecord paidOrder({
   required String Function() uuid,
   int? customer,
   double? tendered,
+  List<PaymentPart>? payments,
 }) {
-  final amount = catalog.payable(quote, method);
-  final received = method['type'] == 'cash'
-      ? roundTo(tendered ?? amount, catalog.precision)
-      : amount;
-  if (!received.isFinite || received < amount) {
-    throw const FormatException('El efectivo recibido debe cubrir el total.');
+  final parts =
+      payments ??
+      [
+        (
+          method: method,
+          amount: method['type'] == 'cash'
+              ? roundTo(
+                  tendered ?? catalog.payable(quote, method),
+                  catalog.precision,
+                )
+              : catalog.payable(quote, method),
+        ),
+      ];
+  if (parts.any((part) => !part.amount.isFinite || part.amount < 0)) {
+    throw const FormatException('Revisa los importes de los pagos.');
+  }
+  final normalized = [
+    for (final part in parts)
+      (method: part.method, amount: roundTo(part.amount, catalog.precision)),
+  ];
+  if (normalized.any(
+    (part) => !catalog.methods.any(
+      (m) => m['id'] == part.method['id'] && m['type'] == part.method['type'],
+    ),
+  )) {
+    throw const FormatException(
+      'El método de pago no está disponible en esta caja.',
+    );
+  }
+  final summary = PaymentSummary(catalog, quote, normalized);
+  if (!summary.valid) {
+    throw const FormatException(
+      'Los pagos deben cubrir el total y el cambio debe corresponder al efectivo.',
+    );
   }
   final date = odooDate(time);
   return {
@@ -481,11 +567,20 @@ PosRecord paidOrder({
     'date_order': date,
     'state': 'paid',
     'amount_tax': quote.tax,
-    'amount_total': catalog.data['cash_only'] == true ? quote.total : amount,
-    'amount_paid': amount,
-    'amount_return': roundTo(received - amount, catalog.precision),
+    'amount_total': catalog.data['cash_only'] == true
+        ? quote.total
+        : summary.due,
+    'amount_paid': summary.due,
+    'amount_return': summary.change,
     'receipt_before_rounding': roundTo(quote.total, catalog.precision),
-    'receipt_rounding': roundTo(amount - quote.total, catalog.precision),
+    'receipt_rounding': summary.adjustment,
+    'receipt_payments': [
+      for (final part in normalized)
+        {
+          'payment_method_id': [part.method['id'], part.method['name']],
+          'amount': part.amount,
+        },
+    ],
     'lines': [
       for (final line in quote.lines)
         [
@@ -495,16 +590,17 @@ PosRecord paidOrder({
         ],
     ],
     'payment_ids': [
-      [
-        0,
-        0,
-        {
-          'uuid': uuid(),
-          'amount': received,
-          'payment_date': date,
-          'payment_method_id': method['id'],
-        },
-      ],
+      for (final part in normalized)
+        [
+          0,
+          0,
+          {
+            'uuid': uuid(),
+            'amount': part.amount,
+            'payment_date': date,
+            'payment_method_id': part.method['id'],
+          },
+        ],
     ],
   };
 }

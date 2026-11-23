@@ -8,6 +8,7 @@ import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:mobile_scanner/mobile_scanner.dart';
+import 'package:flutter_localizations/flutter_localizations.dart';
 
 class _Camera extends MobileScannerPlatform {
   final captures = StreamController<BarcodeCapture?>.broadcast();
@@ -41,7 +42,17 @@ class _Camera extends MobileScannerPlatform {
 
 class _Register extends Register {
   _Register() {
-    catalog = Catalog({'config': 1, 'session': 2});
+    catalog = Catalog({
+      'config': 1,
+      'session': 2,
+      'currency': 'COP',
+      'decimals': 0,
+      'precision': 1,
+      'rules': [],
+      'products': [
+        {'id': 1, 'display_name': 'Encontrado', 'lst_price': 1000},
+      ],
+    });
   }
 
   @override
@@ -58,7 +69,8 @@ class _Register extends Register {
 
   @override
   bool addScannedProduct(PosRecord product, {double? weight}) {
-    cart[product['id'] as int] = 1;
+    final id = product['id'] as int;
+    cart[id] = (cart[id] ?? 0) + 1;
     return true;
   }
 }
@@ -67,6 +79,8 @@ void main() {
   testWidgets('el escáner distingue errores, aciertos y lecturas repetidas', (
     tester,
   ) async {
+    await tester.binding.setSurfaceSize(const Size(360, 800));
+    addTearDown(() => tester.binding.setSurfaceSize(null));
     final camera = _Camera();
     final previousCamera = MobileScannerPlatform.instance;
     MobileScannerPlatform.instance = camera;
@@ -87,6 +101,9 @@ void main() {
     addTearDown(register.dispose);
     await tester.pumpWidget(
       MaterialApp(
+        locale: const Locale('es'),
+        supportedLocales: const [Locale('es')],
+        localizationsDelegates: GlobalMaterialLocalizations.delegates,
         home: ScannerPage(
           register: register,
           onWeightedProduct: (_) async => false,
@@ -98,12 +115,15 @@ void main() {
     Future<void> detect(String? code) async {
       camera.captures.add(BarcodeCapture(barcodes: [Barcode(rawValue: code)]));
       await tester.pump();
+      await tester.pump();
     }
 
     camera.captures.add(const BarcodeCapture());
     await tester.pump();
     expect(calls, isEmpty);
     await detect('unknown');
+    expect(find.text('Código sin producto: unknown'), findsOneWidget);
+    expect(find.byIcon(Icons.error_outline), findsOneWidget);
     await detect('unknown');
     expect(calls, hasLength(1));
     await detect('unavailable');
@@ -119,6 +139,17 @@ void main() {
       false,
     ]);
     expect(register.cart, {1: 1});
+    expect(find.text('Encontrado'), findsOneWidget);
+    expect(find.text('×1'), findsOneWidget);
+    expect(find.text('Precio unitario · COP 1.000'), findsOneWidget);
+    expect(find.text('Total · COP 1.000'), findsOneWidget);
+    expect(find.byIcon(Icons.check_circle_outline), findsOneWidget);
+    expect(find.text('Volver al carrito').hitTestable(), findsOneWidget);
+    await detect('unknown');
+    await detect('valid');
+    expect(find.text('×2'), findsOneWidget);
+    expect(find.text('Total · COP 2.000'), findsOneWidget);
+    expect(register.cart, {1: 2});
 
     await tester.pump(const Duration(seconds: 3));
     await tester.pumpWidget(const SizedBox());

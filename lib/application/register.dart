@@ -1020,6 +1020,7 @@ class Register extends ChangeNotifier {
     PosRecord method,
     int? partner, {
     double? tendered,
+    List<PaymentPart>? payments,
     bool acceptClosedSession = false,
   }) async {
     if (saving || activeOrder.isEmpty) return null;
@@ -1076,6 +1077,7 @@ class Register extends ChangeNotifier {
         uuid: const Uuid().v4,
         customer: partner,
         tendered: tendered,
+        payments: payments,
       );
       if (activeOrder.manualPricelistId != null) {
         order['receipt_manual_pricelist'] = true;
@@ -1111,7 +1113,9 @@ class Register extends ChangeNotifier {
         }
         if (requiresSignIn) throw const OdooSignInRequired();
       }
-      order['receipt_method'] = method['name'];
+      order['receipt_method'] = payments != null && payments.length > 1
+          ? 'Pago mixto'
+          : method['name'];
       if (withoutSession) {
         order['session_id'] = 0;
         order['receipt_sold_without_session'] = true;

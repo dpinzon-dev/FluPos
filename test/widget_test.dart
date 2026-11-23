@@ -1,6 +1,6 @@
 import 'package:flu_pos/presentation/checkout/customer_picker.dart';
 import 'package:flu_pos/presentation/checkout/numeric_keypad.dart';
-import 'package:flu_pos/presentation/checkout/payment_sheet.dart';
+import 'package:flu_pos/presentation/checkout/payment_page.dart';
 import 'package:flu_pos/presentation/checkout/receipt_page.dart';
 import 'package:flu_pos/domain/pos.dart';
 import 'package:flutter/material.dart';
@@ -242,6 +242,7 @@ class SearchCheckoutRegister extends Register {
     PosRecord method,
     int? partner, {
     double? tendered,
+    List<PaymentPart>? payments,
     bool acceptClosedSession = false,
   }) async => paidOrder(
     catalog: snapshot,
@@ -250,6 +251,7 @@ class SearchCheckoutRegister extends Register {
     time: time,
     uuid: () => 'search-checkout',
     tendered: tendered,
+    payments: payments,
   );
 }
 
@@ -1565,17 +1567,19 @@ void main() {
         supportedLocales: const [Locale('es')],
         localizationsDelegates: GlobalMaterialLocalizations.delegates,
         home: Scaffold(
-          body: PaymentSheet(
+          body: PaymentPage(
             catalog: fixture,
             quote: fixture.quote({10: 2}, time),
           ),
         ),
       ),
     );
-    expect(find.text('COP 2.400'), findsNWidgets(2));
+    expect(find.text('COP 2.400'), findsNWidgets(3));
+    await tester.ensureVisible(find.text('3'));
+    await tester.pumpAndSettle();
     await tester.tap(find.text('3'));
     await tester.pump();
-    expect(find.text('COP 3'), findsOneWidget);
+    expect(find.text('COP 3'), findsWidgets);
     expect(
       tester
           .widget<FilledButton>(
@@ -1584,17 +1588,24 @@ void main() {
           .onPressed,
       isNull,
     );
+    await tester.ensureVisible(find.text('000'));
+    await tester.pumpAndSettle();
     await tester.tap(find.text('000'));
     await tester.pump();
-    expect(find.text('COP 600'), findsOneWidget);
+    expect(find.text('Cambio · COP 600'), findsOneWidget);
+    await tester.ensureVisible(find.text('C'));
+    await tester.pumpAndSettle();
     await tester.tap(find.text('C'));
     await tester.pump();
-    expect(find.text('COP 0'), findsOneWidget);
-    await tester.tap(find.text('Efectivo'));
+    expect(find.text('COP 0'), findsWidgets);
+    final dropdown = find.byType(DropdownButtonFormField<int>);
+    await tester.ensureVisible(dropdown);
+    await tester.pumpAndSettle();
+    await tester.tap(dropdown);
     await tester.pumpAndSettle();
     await tester.tap(find.text('Tarjeta').last);
     await tester.pumpAndSettle();
-    expect(find.text('COP 2.380'), findsOneWidget);
+    expect(find.text('COP 2.380'), findsWidgets);
     expect(find.text('Confirmar cobro'), findsOneWidget);
   });
 }

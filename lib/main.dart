@@ -89,10 +89,10 @@ class _FluPosState extends State<FluPos> with WidgetsBindingObserver {
       supportedLocales: appLanguages.keys.map(Locale.new),
       localizationsDelegates: GlobalMaterialLocalizations.delegates,
       themeMode: register.themeMode,
-      darkTheme: appTheme(Brightness.dark),
+      darkTheme: appTheme(Brightness.dark, color: register.themeColor),
       title: 'FluPos',
       debugShowCheckedModeBanner: false,
-      theme: appTheme(Brightness.light),
+      theme: appTheme(Brightness.light, color: register.themeColor),
       home: FutureBuilder<void>(
         future: ready,
         builder: (context, state) {

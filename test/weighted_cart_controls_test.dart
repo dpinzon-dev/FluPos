@@ -3,6 +3,7 @@ import 'dart:convert';
 import 'package:flu_pos/application/register.dart';
 import 'package:flu_pos/domain/pos.dart';
 import 'package:flu_pos/presentation/sale_page.dart';
+import 'package:flu_pos/presentation/catalog/last_scanned_card.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_localizations/flutter_localizations.dart';
@@ -33,7 +34,7 @@ void main() {
           case 'query':
             if (call.arguments['sql'] == 'PRAGMA user_version') {
               return [
-                {'user_version': 10},
+                {'user_version': 11},
               ];
             }
             return <PosRecord>[];
@@ -127,6 +128,31 @@ void main() {
       register.removeProduct(10);
       expect(register.activeOrder.minimumWeights, isEmpty);
       await tester.pumpAndSettle();
+      register.addScannedProduct(
+        register.catalog!.products.single,
+        weight: initial,
+      );
+      await tester.pumpWidget(
+        MaterialApp(
+          locale: const Locale('es'),
+          supportedLocales: const [Locale('es')],
+          localizationsDelegates: GlobalMaterialLocalizations.delegates,
+          home: Scaffold(
+            body: ListenableBuilder(
+              listenable: register,
+              builder: (_, _) => LastScannedCard(register: register),
+            ),
+          ),
+        ),
+      );
+      await tester.pumpAndSettle();
+      await tester.tap(find.byTooltip('Sumar 1 kg'));
+      await tester.pumpAndSettle();
+      expect(register.cart[10], closeTo(initial + kilogram, .000001));
+      await tester.tap(find.byTooltip('Restar 1 kg'));
+      await tester.pumpAndSettle();
+      expect(register.cart[10], minimum);
+      expect(tester.widget<IconButton>(minus).onPressed, isNull);
       expect(tester.takeException(), isNull);
     });
   }

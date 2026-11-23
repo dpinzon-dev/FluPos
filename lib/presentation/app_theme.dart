@@ -33,77 +33,28 @@ AccentColors appAccent(BuildContext context, AppAccent accent) {
   );
 }
 
-ThemeData appTheme(Brightness brightness) {
-  final dark = brightness == Brightness.dark;
-  final colors =
-      ColorScheme.fromSeed(
-        seedColor: const Color(0xFF682F4D),
-        brightness: brightness,
-      ).copyWith(
-        primary: dark ? const Color(0xFFF4B4D3) : const Color(0xFF682F4D),
-        onPrimary: dark ? const Color(0xFF481831) : Colors.white,
-        secondary: dark ? const Color(0xFF78D8C4) : const Color(0xFF006B63),
-        onSecondary: dark ? const Color(0xFF00382F) : Colors.white,
-        secondaryContainer: dark
-            ? const Color(0xFF154F46)
-            : const Color(0xFFCDEFE7),
-        onSecondaryContainer: dark
-            ? const Color(0xFFB3F3E3)
-            : const Color(0xFF083C36),
-        tertiary: dark ? const Color(0xFFACC7FF) : const Color(0xFF2455A4),
-        onTertiary: dark ? const Color(0xFF002D64) : Colors.white,
-        tertiaryContainer: dark
-            ? const Color(0xFF1F3E6D)
-            : const Color(0xFFDCE7FF),
-        onTertiaryContainer: dark
-            ? const Color(0xFFD8E5FF)
-            : const Color(0xFF0C2F68),
-        surface: dark ? const Color(0xFF151B23) : Colors.white,
-        onSurface: dark ? const Color(0xFFEEF2F6) : const Color(0xFF19232D),
-        onSurfaceVariant: dark
-            ? const Color(0xFFBECCD8)
-            : const Color(0xFF465767),
-        surfaceContainerLowest: dark ? const Color(0xFF10151C) : Colors.white,
-        surfaceContainerLow: dark
-            ? const Color(0xFF1C2530)
-            : const Color(0xFFF2F5F8),
-        surfaceContainer: dark
-            ? const Color(0xFF232E3B)
-            : const Color(0xFFEAF0F4),
-        surfaceContainerHigh: dark
-            ? const Color(0xFF2B3847)
-            : const Color(0xFFE3EAF0),
-        surfaceContainerHighest: dark
-            ? const Color(0xFF344354)
-            : const Color(0xFFDCE4ED),
-        outline: dark ? const Color(0xFF93A5B7) : const Color(0xFF667585),
-        outlineVariant: dark
-            ? const Color(0xFF445566)
-            : const Color(0xFFBECAD5),
-        surfaceTint: Colors.transparent,
-      );
+const appThemeColors = {
+  'wine': (name: 'Vinotinto de Odoo', seed: Color(0xFF682F4D)),
+  'blue': (name: 'Azul', seed: Color(0xFF2455A4)),
+  'green': (name: 'Verde', seed: Color(0xFF21613A)),
+  'teal': (name: 'Turquesa', seed: Color(0xFF006B63)),
+  'purple': (name: 'Violeta', seed: Color(0xFF6941A5)),
+  'orange': (name: 'Naranja', seed: Color(0xFF914800)),
+};
+
+ThemeData appTheme(Brightness brightness, {String color = 'wine'}) {
+  final seed = (appThemeColors[color] ?? appThemeColors['wine']!).seed;
+  final colors = ColorScheme.fromSeed(
+    seedColor: seed,
+    brightness: brightness,
+    primary: brightness == Brightness.light ? seed : null,
+    onPrimary: brightness == Brightness.light ? Colors.white : null,
+  );
   return ThemeData(
     colorScheme: colors,
-    scaffoldBackgroundColor: dark
-        ? const Color(0xFF151B23)
-        : const Color(0xFFF6F8FB),
-    cardTheme: CardThemeData(
-      elevation: 0,
-      margin: EdgeInsets.zero,
-      color: colors.surface,
-    ),
-    inputDecorationTheme: InputDecorationTheme(
-      border: const OutlineInputBorder(),
-      filled: true,
-      fillColor: colors.surface,
-    ),
-    navigationBarTheme: NavigationBarThemeData(
-      backgroundColor: colors.surface,
-      indicatorColor: colors.tertiaryContainer,
-    ),
-    floatingActionButtonTheme: FloatingActionButtonThemeData(
-      backgroundColor: colors.secondary,
-      foregroundColor: colors.onSecondary,
+    cardTheme: const CardThemeData(elevation: 0, margin: EdgeInsets.zero),
+    inputDecorationTheme: const InputDecorationTheme(
+      border: OutlineInputBorder(),
     ),
   );
 }

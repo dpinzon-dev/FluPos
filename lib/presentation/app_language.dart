@@ -10,6 +10,13 @@ extension AppLanguage on BuildContext {
 
 const _translations = {
   'en': {
+    'Color principal': 'Main color',
+    'Vinotinto de Odoo': 'Odoo burgundy',
+    'Azul': 'Blue',
+    'Verde': 'Green',
+    'Turquesa': 'Teal',
+    'Violeta': 'Purple',
+    'Naranja': 'Orange',
     'Estás vendiendo sin caja abierta. Guarda la venta y autoriza su envío al abrir una caja ese mismo día.':
         'You are selling without an open register. Save the sale and approve its upload when a register opens on the same day.',
     'Vender sin caja abierta': 'Sell without an open register',

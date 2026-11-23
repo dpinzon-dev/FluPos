@@ -2,6 +2,7 @@ import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:flu_pos/domain/pos.dart';
 import 'package:flu_pos/presentation/app_language.dart';
+import 'package:flu_pos/presentation/app_theme.dart';
 import 'package:flu_pos/presentation/checkout/payable_total.dart';
 
 class RefundPage extends StatefulWidget {
@@ -158,6 +159,9 @@ class _RefundPageState extends State<RefundPage> {
               children: [
                 IconButton.filledTonal(
                   tooltip: context.tr('Quitar una unidad'),
+                  style: IconButton.styleFrom(
+                    foregroundColor: Theme.of(context).colorScheme.error,
+                  ),
                   onPressed: entered > 0 ? () => adjust(-1) : null,
                   icon: const Icon(Icons.remove),
                 ),
@@ -196,6 +200,12 @@ class _RefundPageState extends State<RefundPage> {
                 const SizedBox(width: 8),
                 IconButton.filledTonal(
                   tooltip: context.tr('Añadir una unidad'),
+                  style: IconButton.styleFrom(
+                    foregroundColor: appAccent(
+                      context,
+                      AppAccent.cash,
+                    ).foreground,
+                  ),
                   onPressed: entered < available ? () => adjust(1) : null,
                   icon: const Icon(Icons.add),
                 ),

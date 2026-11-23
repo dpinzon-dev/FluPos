@@ -351,6 +351,8 @@ class ActiveOrder {
     Map<int, double>? manualPrices,
     Map<int, double>? discounts,
     Map<int, double>? minimumWeights,
+    List<String>? lineOrder,
+    this.lastScannedProductId,
     this.customerId,
     this.manualPricelistId,
     this.orderDiscount = 0,
@@ -359,7 +361,8 @@ class ActiveOrder {
        scannedProducts = scannedProducts ?? {},
        manualPrices = manualPrices ?? {},
        discounts = discounts ?? {},
-       minimumWeights = minimumWeights ?? {};
+       minimumWeights = minimumWeights ?? {},
+       lineOrder = lineOrder ?? [];
 
   final int id;
   final Map<int, num> items;
@@ -368,6 +371,49 @@ class ActiveOrder {
   final Map<int, double> manualPrices;
   final Map<int, double> discounts;
   final Map<int, double> minimumWeights;
+  final List<String> lineOrder;
+  int? lastScannedProductId;
+
+  List<String> get orderedLineKeys {
+    final available = {
+      for (final id in items.keys) 'product:$id',
+      for (var index = 0; index < quickItems.length; index++) 'quick:$index',
+    };
+    return {...lineOrder.where(available.contains), ...available}.toList();
+  }
+
+  List<({int productId, int? quickIndex})> get orderedLines => [
+    for (final key in orderedLineKeys)
+      if (key.startsWith('product:'))
+        (productId: int.parse(key.substring(8)), quickIndex: null)
+      else
+        (
+          productId: quickItems[int.parse(key.substring(6))].productId,
+          quickIndex: int.parse(key.substring(6)),
+        ),
+  ];
+
+  void captureLineOrder() {
+    final keys = orderedLineKeys;
+    lineOrder
+      ..clear()
+      ..addAll(keys);
+  }
+
+  void removedQuickLine(int index) {
+    final keys = [
+      for (final key in orderedLineKeys)
+        if (key != 'quick:$index')
+          if (key.startsWith('quick:') && int.parse(key.substring(6)) > index)
+            'quick:${int.parse(key.substring(6)) - 1}'
+          else
+            key,
+    ];
+    lineOrder
+      ..clear()
+      ..addAll(keys);
+  }
+
   int? manualPricelistId;
   double orderDiscount;
   bool get isEmpty => items.isEmpty && quickItems.isEmpty;
@@ -378,6 +424,8 @@ class ActiveOrder {
     customerId: data['customer'] as int?,
     manualPricelistId: data['manual_pricelist'] as int?,
     orderDiscount: number(data['order_discount']),
+    lineOrder: List<String>.from(data['line_order'] as List? ?? []),
+    lastScannedProductId: data['last_scanned_product'] as int?,
     items: (data['items'] as Map<String, dynamic>).map(
       (key, value) => MapEntry(int.parse(key), value as num),
     ),
@@ -406,6 +454,9 @@ class ActiveOrder {
     if (orderDiscount > 0) 'order_discount': orderDiscount,
     'items': items.map((id, quantity) => MapEntry(id.toString(), quantity)),
     'quick_items': quickItems.map((item) => item.toJson()).toList(),
+    'line_order': orderedLineKeys,
+    if (lastScannedProductId != null)
+      'last_scanned_product': lastScannedProductId,
     if (scannedProducts.isNotEmpty)
       'scanned_products': scannedProducts.values.toList(),
     if (manualPrices.isNotEmpty)

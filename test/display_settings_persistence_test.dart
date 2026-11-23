@@ -55,7 +55,8 @@ void main() {
       final register = Register();
       addTearDown(register.dispose);
       await register.open();
-      expect(migrations, hasLength(3));
+      expect(migrations, hasLength(4));
+      expect(register.themeColor, 'wine');
       expect(register.showCategoryImages, isFalse);
       expect(register.showCartImages, isFalse);
       expect(register.hideCopDecimals, isFalse);
@@ -63,6 +64,7 @@ void main() {
         categoryImages: true,
         cartImages: true,
         hideDecimals: true,
+        color: 'blue',
       );
       final restored = Register();
       addTearDown(restored.dispose);
@@ -70,6 +72,7 @@ void main() {
       expect(restored.showCategoryImages, isTrue);
       expect(restored.showCartImages, isTrue);
       expect(restored.hideCopDecimals, isTrue);
+      expect(restored.themeColor, 'blue');
     },
   );
 }

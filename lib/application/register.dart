@@ -45,6 +45,7 @@ class Register extends ChangeNotifier {
   String? status;
   bool connected = false;
   ThemeMode themeMode = ThemeMode.system;
+  String themeColor = 'wine';
   bool showCurrencySymbol = false;
   bool showCategoryImages = false;
   bool showCartImages = false;
@@ -107,6 +108,28 @@ class Register extends ChangeNotifier {
   Catalog get saleCatalog =>
       catalog!.withScannedProducts(activeOrder.scannedProducts.values);
 
+  PosRecord? get lastScannedProduct {
+    final id = activeOrder.lastScannedProductId;
+    if (id == null || !cart.containsKey(id)) return null;
+    return saleCatalog.products.where((p) => p['id'] == id).firstOrNull;
+  }
+
+  Quote? get lastScannedQuote {
+    final product = lastScannedProduct;
+    if (product == null) return null;
+    final id = product['id'] as int;
+    try {
+      return pricingCatalog(saleCatalog).quote(
+        {id: cart[id]!},
+        DateTime.now(),
+        manualPrices: activeOrder.manualPrices,
+        discounts: activeOrder.discounts,
+      );
+    } on FormatException {
+      return null;
+    }
+  }
+
   Future<PosRecord?> lookupBarcode(String code) async {
     final current = catalog!;
     final local = saleCatalog.products
@@ -134,6 +157,7 @@ class Register extends ChangeNotifier {
     if (!catalog!.products.any((row) => row['id'] == id)) {
       activeOrder.scannedProducts[id] = product;
     }
+    activeOrder.lastScannedProductId = id;
     if (product['to_weight'] == true) {
       setWeight(id, quantity.toDouble(), preserveMinimum: true);
     } else {
@@ -176,6 +200,7 @@ class Register extends ChangeNotifier {
             .firstOrNull ??
         ThemeMode.system;
     showCurrencySymbol = settings?['symbol'] == 1;
+    themeColor = settings?['theme_color'] as String? ?? 'wine';
     showCategoryImages = settings?['category_images'] == 1;
     showCartImages = settings?['cart_images'] == 1;
     hideCopDecimals = settings?['hide_cop_decimals'] == 1;
@@ -433,6 +458,7 @@ class Register extends ChangeNotifier {
 
   Future<void> saveSettings({
     ThemeMode? theme,
+    String? color,
     bool? symbol,
     bool? categoryImages,
     bool? cartImages,
@@ -447,6 +473,7 @@ class Register extends ChangeNotifier {
     PosRecord? quickProduct,
   }) async {
     themeMode = theme ?? themeMode;
+    themeColor = color ?? themeColor;
     showCurrencySymbol = symbol ?? showCurrencySymbol;
     showCategoryImages = categoryImages ?? showCategoryImages;
     showCartImages = cartImages ?? showCartImages;
@@ -471,6 +498,7 @@ class Register extends ChangeNotifier {
     await _db.insert('settings', {
       'id': 1,
       'theme': themeMode.name,
+      'theme_color': themeColor,
       'symbol': showCurrencySymbol ? 1 : 0,
       'category_images': showCategoryImages ? 1 : 0,
       'cart_images': showCartImages ? 1 : 0,
@@ -629,6 +657,7 @@ class Register extends ChangeNotifier {
   }
 
   void _ordersChanged() {
+    activeOrder.captureLineOrder();
     unawaited(
       _saveActiveOrders(
         _db,
@@ -777,6 +806,9 @@ class Register extends ChangeNotifier {
     activeOrder.manualPrices.remove(id);
     activeOrder.discounts.remove(id);
     activeOrder.minimumWeights.remove(id);
+    if (activeOrder.lastScannedProductId == id) {
+      activeOrder.lastScannedProductId = null;
+    }
     _ordersChanged();
   }
 
@@ -824,6 +856,9 @@ class Register extends ChangeNotifier {
 
   void removeQuickItem(QuickSaleLine item) {
     if (saving || requiresSignIn) return;
+    final index = quickItems.indexOf(item);
+    if (index == -1) return;
+    activeOrder.removedQuickLine(index);
     quickItems.remove(item);
     _ordersChanged();
   }

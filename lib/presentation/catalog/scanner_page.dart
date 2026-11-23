@@ -8,6 +8,7 @@ import 'package:flu_pos/application/register.dart';
 import 'package:flu_pos/data/odoo.dart';
 import 'package:flu_pos/domain/pos.dart';
 import 'package:flu_pos/presentation/app_language.dart';
+import 'package:flu_pos/presentation/catalog/last_scanned_card.dart';
 import 'package:flu_pos/presentation/top_notice.dart';
 
 class ScannerPage extends StatefulWidget {
@@ -31,29 +32,40 @@ class _ScannerPageState extends State<ScannerPage> {
   DateTime? lastSeen;
   Timer? noticeTimer;
   String? notice;
-  String? quantity;
-  String? unitPrice;
-  String? totalPrice;
-  bool noticeError = false;
+  ActiveOrder? noticeOrder;
+  late ActiveOrder observedOrder;
 
-  void showResult(
-    String label, {
-    bool error = false,
-    String? count,
-    String? price,
-    String? total,
-  }) {
+  @override
+  void initState() {
+    super.initState();
+    observedOrder = widget.register.activeOrder;
+    widget.register.addListener(registerChanged);
+  }
+
+  void registerChanged() {
+    if (!mounted) return;
+    setState(() {
+      if (!identical(observedOrder, widget.register.activeOrder)) {
+        noticeTimer?.cancel();
+        notice = null;
+        lastCode = null;
+        lastSeen = null;
+        observedOrder = widget.register.activeOrder;
+      }
+    });
+  }
+
+  void showResult(String label, {bool error = false}) {
     noticeTimer?.cancel();
     setState(() {
-      notice = label;
-      noticeError = error;
-      quantity = count;
-      unitPrice = price;
-      totalPrice = total;
+      notice = error ? label : null;
+      noticeOrder = widget.register.activeOrder;
     });
-    noticeTimer = Timer(const Duration(seconds: 4), () {
-      if (mounted) setState(() => notice = null);
-    });
+    if (error) {
+      noticeTimer = Timer(const Duration(seconds: 4), () {
+        if (mounted) setState(() => notice = null);
+      });
+    }
   }
 
   bool editing = false;
@@ -101,9 +113,6 @@ class _ScannerPageState extends State<ScannerPage> {
         .tr('Código sin producto: {code}')
         .replaceFirst('{code}', code);
     var failed = true;
-    String? count;
-    String? price;
-    String? total;
     editing = true;
     try {
       final product = await register
@@ -119,38 +128,17 @@ class _ScannerPageState extends State<ScannerPage> {
         return;
       }
       if (product != null) {
-        final id = product['id'] as int;
         label = product['display_name'] as String;
         if (product['unsupported'] == true) throw const FormatException();
         if (product['to_weight'] == true) {
           unawaited(playScanFeedback());
           if (!await widget.onWeightedProduct(product) || !mounted) return;
-          final unit = (product['uom_id'] as List?)?.last ?? '';
-          count =
-              '${snapshot.formatInput(number(register.cart[id]).toStringAsFixed(6).replaceFirst(RegExp(r'\.?0+$'), ''))} $unit';
         } else {
           if (!register.addScannedProduct(product)) {
             throw const OdooError('No disponible');
           }
           unawaited(playScanFeedback());
-          count =
-              '×${snapshot.formatInput(number(register.cart[id]).toStringAsFixed(6).replaceFirst(RegExp(r'\.?0+$'), ''))}';
         }
-        final quote = register
-            .pricingCatalog(register.saleCatalog)
-            .quote(
-              {id: register.cart[id]!},
-              DateTime.now(),
-              manualPrices: register.activeOrder.manualPrices,
-              discounts: register.activeOrder.discounts,
-            );
-        price = register.money(
-          snapshot.priceWithTax(
-            product,
-            number(quote.lines.single['price_unit']),
-          ),
-        );
-        total = register.money(quote.total);
         failed = false;
       }
     } on FormatException {
@@ -171,13 +159,7 @@ class _ScannerPageState extends State<ScannerPage> {
     }
     if (mounted && ModalRoute.of(context)?.isCurrent == true) {
       if (failed) unawaited(playScanFeedback(error: true));
-      showResult(
-        label,
-        error: failed,
-        count: failed ? null : count,
-        price: failed ? null : price,
-        total: failed ? null : total,
-      );
+      showResult(label, error: failed);
     }
   }
 
@@ -199,6 +181,7 @@ class _ScannerPageState extends State<ScannerPage> {
 
   @override
   void dispose() {
+    widget.register.removeListener(registerChanged);
     noticeTimer?.cancel();
     unawaited(camera.dispose());
     super.dispose();
@@ -309,79 +292,46 @@ class _ScannerPageState extends State<ScannerPage> {
           ),
         ),
         SizedBox(
-          height: 160,
-          child: notice == null
-              ? const SizedBox.shrink()
-              : Container(
-                  width: double.infinity,
-                  margin: const EdgeInsets.fromLTRB(16, 12, 16, 0),
-                  padding: const EdgeInsets.all(12),
-                  decoration: BoxDecoration(
-                    color: noticeError
-                        ? const Color(0xFFB3261E)
-                        : const Color(0xFF146C2E),
-                    borderRadius: BorderRadius.circular(12),
-                  ),
-                  child: Semantics(
-                    liveRegion: true,
-                    child: SingleChildScrollView(
-                      child: Column(
-                        crossAxisAlignment: CrossAxisAlignment.start,
-                        children: [
-                          Row(
-                            children: [
-                              Icon(
-                                noticeError
-                                    ? Icons.error_outline
-                                    : Icons.check_circle_outline,
-                                color: Colors.white,
-                              ),
-                              const SizedBox(width: 8),
-                              Expanded(
-                                child: Text(
-                                  notice!,
-                                  style: const TextStyle(
-                                    color: Colors.white,
-                                    fontSize: 22,
-                                    fontWeight: FontWeight.bold,
-                                  ),
+          height: 224,
+          child: Padding(
+            padding: const EdgeInsets.fromLTRB(16, 12, 16, 0),
+            child:
+                notice != null &&
+                    identical(noticeOrder, widget.register.activeOrder)
+                ? Container(
+                    padding: const EdgeInsets.all(12),
+                    decoration: BoxDecoration(
+                      color: const Color(0xFFB3261E),
+                      borderRadius: BorderRadius.circular(12),
+                    ),
+                    child: Semantics(
+                      liveRegion: true,
+                      child: SingleChildScrollView(
+                        child: Row(
+                          crossAxisAlignment: CrossAxisAlignment.start,
+                          children: [
+                            const Icon(
+                              Icons.error_outline,
+                              color: Colors.white,
+                            ),
+                            const SizedBox(width: 8),
+                            Expanded(
+                              child: Text(
+                                notice!,
+                                style: const TextStyle(
+                                  color: Colors.white,
+                                  fontSize: 22,
+                                  fontWeight: FontWeight.bold,
                                 ),
                               ),
-                              if (quantity != null)
-                                Text(
-                                  quantity!,
-                                  style: const TextStyle(
-                                    color: Colors.white,
-                                    fontSize: 22,
-                                    fontWeight: FontWeight.bold,
-                                  ),
-                                ),
-                            ],
-                          ),
-                          if (unitPrice != null)
-                            Text(
-                              context
-                                  .tr('Precio unitario · {amount}')
-                                  .replaceFirst('{amount}', unitPrice!),
-                              style: const TextStyle(
-                                color: Colors.white,
-                                fontSize: 16,
-                              ),
                             ),
-                          if (totalPrice != null)
-                            Text(
-                              '${context.tr('Total')} · $totalPrice',
-                              style: const TextStyle(
-                                color: Colors.white,
-                                fontSize: 26,
-                                fontWeight: FontWeight.bold,
-                              ),
-                            ),
-                        ],
+                          ],
+                        ),
                       ),
                     ),
-                  ),
-                ),
+                  )
+                : LastScannedCard(register: widget.register),
+          ),
         ),
         SafeArea(
           top: false,

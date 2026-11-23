@@ -51,6 +51,7 @@ class _Register extends Register {
       'rules': [],
       'products': [
         {'id': 1, 'display_name': 'Encontrado', 'lst_price': 1000},
+        {'id': 3, 'display_name': 'Otro producto', 'lst_price': 2000},
       ],
     });
   }
@@ -71,7 +72,29 @@ class _Register extends Register {
   bool addScannedProduct(PosRecord product, {double? weight}) {
     final id = product['id'] as int;
     cart[id] = (cart[id] ?? 0) + 1;
+    activeOrder.lastScannedProductId = id;
+    notifyListeners();
     return true;
+  }
+
+  @override
+  void quantity(int id, int delta) {
+    if (number(cart[id]) + delta < 1) return;
+    cart[id] = number(cart[id]) + delta;
+    notifyListeners();
+  }
+
+  @override
+  void removeProduct(int id) {
+    cart.remove(id);
+    activeOrder.lastScannedProductId = null;
+    notifyListeners();
+  }
+
+  void displayOrder(ActiveOrder order) {
+    activeOrders = [order];
+    activeOrderId = order.id;
+    notifyListeners();
   }
 }
 
@@ -151,7 +174,39 @@ void main() {
     expect(find.text('Total · COP 2.000'), findsOneWidget);
     expect(register.cart, {1: 2});
 
-    await tester.pump(const Duration(seconds: 3));
+    await tester.pump(const Duration(seconds: 10));
+    expect(find.text('Encontrado'), findsOneWidget);
+    await tester.tap(find.byTooltip('Añadir una unidad'));
+    await tester.pump();
+    expect(register.cart, {1: 3});
+    expect(find.text('Total · COP 3.000'), findsOneWidget);
+    await tester.tap(find.byTooltip('Quitar una unidad'));
+    await tester.pump();
+    expect(register.cart, {1: 2});
+    final firstOrder = register.activeOrder;
+    register.displayOrder(
+      ActiveOrder(2, items: {3: 1}, lastScannedProductId: 3),
+    );
+    await tester.pump();
+    expect(find.text('Otro producto'), findsOneWidget);
+    expect(find.text('Encontrado'), findsNothing);
+    register.displayOrder(firstOrder);
+    await tester.pump();
+    expect(find.text('Encontrado'), findsOneWidget);
+    await tester.tap(find.byTooltip('Eliminar producto'));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('Cancelar'));
+    await tester.pumpAndSettle();
+    expect(register.cart, {1: 2});
+    await tester.tap(find.byTooltip('Eliminar producto'));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('Eliminar'));
+    await tester.pumpAndSettle();
+    expect(register.cart, isEmpty);
+    expect(find.text('Encontrado'), findsNothing);
+    register.displayOrder(ActiveOrder(3));
+    await tester.pump();
+    expect(find.byIcon(Icons.check_circle_outline), findsNothing);
     await tester.pumpWidget(const SizedBox());
     await tester.pumpAndSettle();
   });

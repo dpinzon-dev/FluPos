@@ -2,12 +2,38 @@ import 'package:flutter/material.dart';
 import 'package:flu_pos/application/register.dart';
 import 'package:flu_pos/domain/pos.dart';
 import 'package:flu_pos/presentation/app_language.dart';
+import 'package:flu_pos/presentation/app_theme.dart';
 import 'package:flu_pos/presentation/settings/register_check_setting.dart';
 import 'package:flu_pos/presentation/settings/printer_settings.dart';
 
 class SettingsPage extends StatelessWidget {
   const SettingsPage({super.key, required this.register});
   final Register register;
+
+  Future<void> chooseThemeColor(BuildContext context) async {
+    final picked = await showDialog<String>(
+      context: context,
+      builder: (context) => SimpleDialog(
+        title: Text(context.tr('Color principal')),
+        children: [
+          for (final choice in appThemeColors.entries)
+            ListTile(
+              leading: CircleAvatar(
+                backgroundColor: choice.value.seed,
+                radius: 14,
+              ),
+              title: Text(context.tr(choice.value.name)),
+              selected: choice.key == register.themeColor,
+              trailing: choice.key == register.themeColor
+                  ? const Icon(Icons.check)
+                  : null,
+              onTap: () => Navigator.pop(context, choice.key),
+            ),
+        ],
+      ),
+    );
+    if (picked != null) await register.saveSettings(color: picked);
+  }
 
   Future<void> editPrecision(BuildContext context) async {
     var grams = register.weightGrams;
@@ -179,6 +205,24 @@ class SettingsPage extends StatelessWidget {
               ],
               onChanged: (mode) => register.saveSettings(theme: mode),
             ),
+          ),
+          ListTile(
+            leading: CircleAvatar(
+              backgroundColor:
+                  (appThemeColors[register.themeColor] ??
+                          appThemeColors['wine']!)
+                      .seed,
+              radius: 14,
+            ),
+            title: Text(context.tr('Color principal')),
+            subtitle: Text(
+              context.tr(
+                (appThemeColors[register.themeColor] ?? appThemeColors['wine']!)
+                    .name,
+              ),
+            ),
+            trailing: const Icon(Icons.chevron_right),
+            onTap: () => chooseThemeColor(context),
           ),
           ListTile(
             title: Text(context.tr('Idioma')),

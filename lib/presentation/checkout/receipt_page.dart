@@ -587,11 +587,10 @@ class _ChangeBanner extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final theme = Theme.of(context);
-    final colors = appAccent(context, AppAccent.change);
+    final colors = theme.colorScheme;
     return DecoratedBox(
       decoration: BoxDecoration(
-        color: colors.background,
-        border: Border.all(color: colors.border),
+        color: colors.primary,
         borderRadius: BorderRadius.circular(16),
       ),
       child: Padding(
@@ -602,7 +601,7 @@ class _ChangeBanner extends StatelessWidget {
               context.tr('Cambio a entregar'),
               textAlign: TextAlign.center,
               style: theme.textTheme.titleMedium?.copyWith(
-                color: colors.foreground,
+                color: colors.onPrimary,
               ),
             ),
             const SizedBox(height: 4),
@@ -611,7 +610,7 @@ class _ChangeBanner extends StatelessWidget {
               child: Text(
                 amount,
                 style: theme.textTheme.displayMedium?.copyWith(
-                  color: colors.foreground,
+                  color: colors.onPrimary,
                   fontWeight: FontWeight.w800,
                 ),
               ),

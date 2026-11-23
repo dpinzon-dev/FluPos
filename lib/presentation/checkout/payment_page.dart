@@ -75,11 +75,26 @@ class _PaymentPageState extends State<PaymentPage> {
       context: context,
       builder: (dialog) => SimpleDialog(
         title: Text(dialog.tr('Agregar método de pago')),
+        contentPadding: const EdgeInsets.fromLTRB(16, 8, 16, 16),
         children: [
           for (final method in catalog.methods.where((m) => available(m)))
-            SimpleDialogOption(
-              onPressed: () => Navigator.pop(dialog, method),
-              child: Text(method['name'] as String),
+            Card.outlined(
+              margin: const EdgeInsets.only(bottom: 10),
+              clipBehavior: Clip.antiAlias,
+              child: ListTile(
+                contentPadding: const EdgeInsets.symmetric(
+                  horizontal: 16,
+                  vertical: 8,
+                ),
+                leading: Icon(
+                  method['type'] == 'cash'
+                      ? Icons.payments_outlined
+                      : Icons.account_balance_outlined,
+                ),
+                title: Text(method['name'] as String),
+                trailing: const Icon(Icons.add_circle_outline),
+                onTap: () => Navigator.pop(dialog, method),
+              ),
             ),
         ],
       ),
@@ -118,6 +133,7 @@ class _PaymentPageState extends State<PaymentPage> {
                   const SizedBox(height: 12),
                   for (var index = 0; index < payments.length; index++)
                     Card.outlined(
+                      margin: const EdgeInsets.only(bottom: 10),
                       color: index == selected
                           ? theme.colorScheme.secondaryContainer
                           : null,

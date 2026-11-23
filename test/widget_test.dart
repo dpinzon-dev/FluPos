@@ -1516,6 +1516,7 @@ void main() {
       );
       final heading = find.text('Cambio a entregar');
       final received = find.text('Efectivo recibido: COP 3.000');
+      final due = find.text('Total a pagar: COP 2.400');
       final amount = find.text('COP 600').first;
       final printButton = find.text('Imprimir recibo');
       final newOrder = find.text('Nueva orden');
@@ -1532,9 +1533,14 @@ void main() {
       expect(newOrderStyle.foregroundColor?.resolve({}), Colors.white);
       expect(heading, findsOneWidget);
       expect(received.hitTestable(), findsOneWidget);
+      expect(due.hitTestable(), findsOneWidget);
       expect(
-        tester.getTopLeft(received).dy,
+        tester.getTopLeft(due).dy,
         greaterThan(tester.getBottomLeft(find.text('Venta guardada')).dy),
+      );
+      expect(
+        tester.getBottomLeft(due).dy,
+        lessThan(tester.getTopLeft(received).dy),
       );
       expect(
         tester.getBottomLeft(received).dy,

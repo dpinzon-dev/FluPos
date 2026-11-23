@@ -14,19 +14,19 @@ class PayableTotal extends StatelessWidget {
       width: double.infinity,
       padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 8),
       decoration: BoxDecoration(
-        color: colors.primaryContainer,
+        color: colors.secondaryContainer,
         borderRadius: BorderRadius.circular(12),
       ),
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
-          Text(label, style: TextStyle(color: colors.onPrimaryContainer)),
+          Text(label, style: TextStyle(color: colors.onSecondaryContainer)),
           FittedBox(
             fit: BoxFit.scaleDown,
             child: Text(
               amount,
               style: theme.textTheme.headlineMedium?.copyWith(
-                color: colors.onPrimaryContainer,
+                color: colors.onSecondaryContainer,
                 fontWeight: FontWeight.w800,
               ),
             ),

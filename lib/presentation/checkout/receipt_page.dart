@@ -3,6 +3,7 @@ import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:flu_pos/domain/pos.dart';
 import 'package:flu_pos/presentation/app_language.dart';
+import 'package:flu_pos/presentation/app_theme.dart';
 import 'package:flu_pos/presentation/top_notice.dart';
 
 import 'package:flu_pos/presentation/settings/printer_settings.dart';
@@ -463,7 +464,11 @@ ${paragraphs(receiptHeading(context).skip(1).toList())}
       padding: const EdgeInsets.all(20),
       children: [
         if (confirmation) ...[
-          const Icon(Icons.check_circle_outline, size: 64),
+          Icon(
+            Icons.check_circle_outline,
+            size: 64,
+            color: appAccent(context, AppAccent.cash).foreground,
+          ),
           Text(
             context.tr('Venta guardada'),
             textAlign: TextAlign.center,
@@ -582,10 +587,11 @@ class _ChangeBanner extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final theme = Theme.of(context);
-    final colors = theme.colorScheme;
+    final colors = appAccent(context, AppAccent.change);
     return DecoratedBox(
       decoration: BoxDecoration(
-        color: colors.primary,
+        color: colors.background,
+        border: Border.all(color: colors.border),
         borderRadius: BorderRadius.circular(16),
       ),
       child: Padding(
@@ -596,7 +602,7 @@ class _ChangeBanner extends StatelessWidget {
               context.tr('Cambio a entregar'),
               textAlign: TextAlign.center,
               style: theme.textTheme.titleMedium?.copyWith(
-                color: colors.onPrimary,
+                color: colors.foreground,
               ),
             ),
             const SizedBox(height: 4),
@@ -605,7 +611,7 @@ class _ChangeBanner extends StatelessWidget {
               child: Text(
                 amount,
                 style: theme.textTheme.displayMedium?.copyWith(
-                  color: colors.onPrimary,
+                  color: colors.foreground,
                   fontWeight: FontWeight.w800,
                 ),
               ),

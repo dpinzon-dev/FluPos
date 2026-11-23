@@ -15,6 +15,7 @@ import 'package:flu_pos/presentation/orders/order_history_page.dart';
 import 'package:flu_pos/presentation/settings/settings_page.dart';
 import 'package:flu_pos/data/odoo.dart' show SessionClosed;
 import 'package:flu_pos/presentation/app_language.dart';
+import 'package:flu_pos/presentation/app_theme.dart';
 import 'package:flu_pos/presentation/top_notice.dart';
 import 'package:flu_pos/presentation/checkout/payable_total.dart';
 import 'package:flu_pos/presentation/checkout/quick_add_sheet.dart';
@@ -1119,6 +1120,12 @@ class _SalePageState extends State<SalePage> {
                 if ((register.canDiscountLine && register.canSell) ||
                     number(line['discount']) > 0)
                   TextButton.icon(
+                    style: TextButton.styleFrom(
+                      foregroundColor: appAccent(
+                        context,
+                        AppAccent.discount,
+                      ).foreground,
+                    ),
                     onPressed: register.saving
                         ? null
                         : () => editDiscount(
@@ -1144,7 +1151,7 @@ class _SalePageState extends State<SalePage> {
                   register.money(number(line['price_subtotal_incl'])),
                   textAlign: TextAlign.end,
                   style: theme.textTheme.titleMedium?.copyWith(
-                    color: theme.colorScheme.primary,
+                    color: theme.colorScheme.secondary,
                     fontWeight: FontWeight.w800,
                   ),
                 ),
@@ -1461,6 +1468,7 @@ class _SalePageState extends State<SalePage> {
         ListTile(
           leading: IconButton(
             tooltip: context.tr('Eliminar producto'),
+            color: Theme.of(context).colorScheme.error,
             icon: const Icon(Icons.delete_outline),
             onPressed: register.saving
                 ? null

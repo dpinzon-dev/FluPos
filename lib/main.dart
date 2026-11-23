@@ -3,6 +3,7 @@ import 'dart:async';
 import 'package:flutter/material.dart';
 import 'package:flutter_localizations/flutter_localizations.dart';
 import 'package:flu_pos/presentation/app_language.dart';
+import 'package:flu_pos/presentation/app_theme.dart';
 import 'package:flu_pos/application/register.dart';
 import 'package:flu_pos/application/background_register.dart';
 import 'package:flu_pos/presentation/connection/connection_page.dart';
@@ -32,8 +33,6 @@ class FluPos extends StatefulWidget {
 }
 
 class _FluPosState extends State<FluPos> with WidgetsBindingObserver {
-  static const wine = Color(0xFF682F4D);
-
   final register = Register();
   late final Future<void> ready = register.open();
   Timer? _authTimer;
@@ -90,25 +89,10 @@ class _FluPosState extends State<FluPos> with WidgetsBindingObserver {
       supportedLocales: appLanguages.keys.map(Locale.new),
       localizationsDelegates: GlobalMaterialLocalizations.delegates,
       themeMode: register.themeMode,
-      darkTheme: ThemeData(
-        colorScheme: ColorScheme.fromSeed(
-          seedColor: wine,
-          brightness: Brightness.dark,
-        ),
-      ),
+      darkTheme: appTheme(Brightness.dark),
       title: 'FluPos',
       debugShowCheckedModeBanner: false,
-      theme: ThemeData(
-        colorScheme: ColorScheme.fromSeed(
-          seedColor: wine,
-          primary: wine,
-          onPrimary: Colors.white,
-        ),
-        cardTheme: const CardThemeData(elevation: 0, margin: EdgeInsets.zero),
-        inputDecorationTheme: const InputDecorationTheme(
-          border: OutlineInputBorder(),
-        ),
-      ),
+      theme: appTheme(Brightness.light),
       home: FutureBuilder<void>(
         future: ready,
         builder: (context, state) {

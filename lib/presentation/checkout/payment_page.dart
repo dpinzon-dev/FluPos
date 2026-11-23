@@ -1,6 +1,7 @@
 import 'package:flutter/material.dart';
 import 'package:flu_pos/domain/pos.dart';
 import 'package:flu_pos/presentation/app_language.dart';
+import 'package:flu_pos/presentation/app_theme.dart';
 import 'package:flu_pos/presentation/checkout/numeric_keypad.dart';
 import 'package:flu_pos/presentation/checkout/payable_total.dart';
 
@@ -34,6 +35,12 @@ class _PaymentPageState extends State<PaymentPage> {
   String? digits;
   Catalog get catalog => widget.catalog;
   String money(num value) => catalog.money(value, symbol: widget.symbol);
+
+  AccentColors methodColors(BuildContext context, PosRecord method) =>
+      appAccent(
+        context,
+        method['type'] == 'cash' ? AppAccent.cash : AppAccent.bank,
+      );
 
   bool available(PosRecord method, {int? replacing}) => !payments.indexed.any(
     (entry) =>
@@ -81,7 +88,14 @@ class _PaymentPageState extends State<PaymentPage> {
             Card.outlined(
               margin: const EdgeInsets.only(bottom: 10),
               clipBehavior: Clip.antiAlias,
+              color: methodColors(dialog, method).background,
+              shape: RoundedRectangleBorder(
+                borderRadius: BorderRadius.circular(12),
+                side: BorderSide(color: methodColors(dialog, method).border),
+              ),
               child: ListTile(
+                iconColor: methodColors(dialog, method).foreground,
+                textColor: methodColors(dialog, method).foreground,
                 contentPadding: const EdgeInsets.symmetric(
                   horizontal: 16,
                   vertical: 8,
@@ -135,11 +149,37 @@ class _PaymentPageState extends State<PaymentPage> {
                     Card.outlined(
                       margin: const EdgeInsets.only(bottom: 10),
                       color: index == selected
-                          ? theme.colorScheme.secondaryContainer
+                          ? methodColors(
+                              context,
+                              payments[index].method,
+                            ).background
                           : null,
+                      shape: RoundedRectangleBorder(
+                        borderRadius: BorderRadius.circular(12),
+                        side: BorderSide(
+                          color: methodColors(
+                            context,
+                            payments[index].method,
+                          ).border,
+                          width: index == selected ? 2 : 1,
+                        ),
+                      ),
                       child: ListTile(
                         key: ValueKey('payment-$index'),
                         selected: index == selected,
+                        selectedColor: methodColors(
+                          context,
+                          payments[index].method,
+                        ).foreground,
+                        leading: Icon(
+                          payments[index].method['type'] == 'cash'
+                              ? Icons.payments_outlined
+                              : Icons.account_balance_outlined,
+                          color: methodColors(
+                            context,
+                            payments[index].method,
+                          ).foreground,
+                        ),
                         title: Text(payments[index].method['name'] as String),
                         subtitle: Text(money(payments[index].amount)),
                         onTap: () => setState(() {

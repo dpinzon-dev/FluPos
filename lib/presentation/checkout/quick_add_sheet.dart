@@ -1,6 +1,7 @@
 import 'package:flutter/material.dart';
 import 'package:flu_pos/domain/pos.dart';
 import 'package:flu_pos/presentation/app_language.dart';
+import 'package:flu_pos/presentation/app_theme.dart';
 import 'package:flu_pos/presentation/checkout/numeric_keypad.dart';
 import 'package:flu_pos/presentation/checkout/payable_total.dart';
 
@@ -90,6 +91,7 @@ class _QuickAddSheetState extends State<QuickAddSheet> {
         sideButton(
           height: 2 * NumericKeypad.keyHeight + 8,
           emphasized: true,
+          accent: AppAccent.cash,
           tooltip: context.tr('Agregar al carrito'),
           onPressed: price > 0 && quantity > 0
               ? () => Navigator.pop(context, item)
@@ -163,6 +165,10 @@ class _QuickAddSheetState extends State<QuickAddSheet> {
   }
 
   Widget clearButton() => IconButton.filledTonal(
+    style: IconButton.styleFrom(
+      backgroundColor: Theme.of(context).colorScheme.errorContainer,
+      foregroundColor: Theme.of(context).colorScheme.onErrorContainer,
+    ),
     tooltip: context.tr('Borrar precio y cantidad'),
     onPressed: () => setState(() {
       priceDigits = '';
@@ -179,8 +185,12 @@ class _QuickAddSheetState extends State<QuickAddSheet> {
     required VoidCallback? onPressed,
     required Widget icon,
     bool emphasized = false,
+    AppAccent accent = AppAccent.bank,
   }) {
+    final colors = appAccent(context, accent);
     final style = IconButton.styleFrom(
+      backgroundColor: emphasized ? colors.foreground : colors.background,
+      foregroundColor: emphasized ? colors.background : colors.foreground,
       fixedSize: Size(56, height),
       visualDensity: VisualDensity.standard,
       shape: NumericKeypad.keyShape,

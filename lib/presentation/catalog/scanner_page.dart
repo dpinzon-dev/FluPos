@@ -291,48 +291,53 @@ class _ScannerPageState extends State<ScannerPage> {
             },
           ),
         ),
-        SizedBox(
-          height: 224,
-          child: Padding(
-            padding: const EdgeInsets.fromLTRB(16, 12, 16, 0),
-            child:
-                notice != null &&
-                    identical(noticeOrder, widget.register.activeOrder)
-                ? Container(
-                    padding: const EdgeInsets.all(12),
-                    decoration: BoxDecoration(
-                      color: const Color(0xFFB3261E),
-                      borderRadius: BorderRadius.circular(12),
-                    ),
-                    child: Semantics(
-                      liveRegion: true,
-                      child: SingleChildScrollView(
-                        child: Row(
-                          crossAxisAlignment: CrossAxisAlignment.start,
-                          children: [
-                            const Icon(
-                              Icons.error_outline,
-                              color: Colors.white,
-                            ),
-                            const SizedBox(width: 8),
-                            Expanded(
-                              child: Text(
-                                notice!,
-                                style: const TextStyle(
-                                  color: Colors.white,
-                                  fontSize: 22,
-                                  fontWeight: FontWeight.bold,
+        if (widget.register.lastScannedProduct != null ||
+            (notice != null &&
+                identical(noticeOrder, widget.register.activeOrder)))
+          ConstrainedBox(
+            constraints: BoxConstraints(
+              maxHeight: MediaQuery.sizeOf(context).height * .4,
+            ),
+            child: Padding(
+              padding: const EdgeInsets.fromLTRB(16, 12, 16, 0),
+              child:
+                  notice != null &&
+                      identical(noticeOrder, widget.register.activeOrder)
+                  ? Container(
+                      padding: const EdgeInsets.all(12),
+                      decoration: BoxDecoration(
+                        color: const Color(0xFFB3261E),
+                        borderRadius: BorderRadius.circular(12),
+                      ),
+                      child: Semantics(
+                        liveRegion: true,
+                        child: SingleChildScrollView(
+                          child: Row(
+                            crossAxisAlignment: CrossAxisAlignment.start,
+                            children: [
+                              const Icon(
+                                Icons.error_outline,
+                                color: Colors.white,
+                              ),
+                              const SizedBox(width: 8),
+                              Expanded(
+                                child: Text(
+                                  notice!,
+                                  style: const TextStyle(
+                                    color: Colors.white,
+                                    fontSize: 22,
+                                    fontWeight: FontWeight.bold,
+                                  ),
                                 ),
                               ),
-                            ),
-                          ],
+                            ],
+                          ),
                         ),
                       ),
-                    ),
-                  )
-                : LastScannedCard(register: widget.register),
+                    )
+                  : LastScannedCard(register: widget.register),
+            ),
           ),
-        ),
         SafeArea(
           top: false,
           child: Padding(

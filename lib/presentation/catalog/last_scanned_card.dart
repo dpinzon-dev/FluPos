@@ -69,9 +69,10 @@ class LastScannedCard extends StatelessWidget {
         liveRegion: true,
         child: SingleChildScrollView(
           padding: const EdgeInsets.fromLTRB(12, 10, 12, 4),
-          child: DefaultTextStyle(
+          child: DefaultTextStyle.merge(
             style: TextStyle(color: colors.foreground, fontSize: 16),
             child: Column(
+              mainAxisSize: MainAxisSize.min,
               crossAxisAlignment: CrossAxisAlignment.start,
               children: [
                 Row(

@@ -5,17 +5,17 @@ import 'dart:io';
 import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart' show ThemeMode;
 import 'package:flutter/services.dart';
-import 'package:flutter_secure_storage/flutter_secure_storage.dart';
 import 'package:sqflite/sqflite.dart';
 import 'package:uuid/uuid.dart';
 
 import 'package:flu_pos/data/odoo.dart';
+import 'package:flu_pos/data/odoo_credentials.dart';
 import 'package:flu_pos/data/register_database.dart';
 import 'package:flu_pos/domain/pos.dart';
 import 'package:flu_pos/domain/sale_reconciliation.dart';
 
 class Register extends ChangeNotifier {
-  static const _secrets = FlutterSecureStorage();
+  static const _credentials = OdooCredentials();
   late final Database _db;
   int _catalogListener = 0;
   Catalog? catalog;
@@ -221,14 +221,16 @@ class Register extends ChangeNotifier {
       catalog = Catalog(jsonDecode(saved['catalog'] as String) as PosRecord);
       catalog!.data['hide_cop_decimals'] = hideCopDecimals;
       String? key;
+      var hasSavedLogin = false;
       try {
-        key = await _secrets.read(key: 'odoo_key');
+        key = await _credentials.readKey(profile!);
+        hasSavedLogin = await _credentials.hasLogin(profile!);
       } on PlatformException {
         // A missing or inaccessible key is handled on the sign-in screen.
       }
-      if (key != null && key.isNotEmpty) {
+      if ((key != null && key.isNotEmpty) || hasSavedLogin) {
         _adoptOdoo(
-          Odoo(profile!['url'] as String, profile!['db'] as String, key),
+          Odoo(profile!['url'] as String, profile!['db'] as String, key ?? ''),
         );
       } else {
         _requiresSignIn = true;
@@ -245,6 +247,17 @@ class Register extends ChangeNotifier {
     _odoo = odoo;
     _requiresSignIn = false;
     odoo.onSignInRequired = () => _requireSignIn(odoo);
+    final uid = profile?['uid'] as int?;
+    odoo.onRenewCredentials = uid == null
+        ? null
+        : () => _credentials.renew(
+            odoo,
+            uid,
+            isCurrent: () =>
+                identical(_odoo, odoo) &&
+                !requiresSignIn &&
+                !_savingCredentials,
+          );
   }
 
   void _requireSignIn(Odoo odoo) {
@@ -252,13 +265,13 @@ class Register extends ChangeNotifier {
     _requiresSignIn = true;
     connected = false;
     _catalogListener++;
-    _forgetInvalidKey = _deleteInvalidKey();
+    _forgetInvalidKey = _deleteInvalidKey(profile!);
     notifyListeners();
   }
 
-  Future<void> _deleteInvalidKey() async {
+  Future<void> _deleteInvalidKey(PosRecord profile) async {
     try {
-      await _secrets.delete(key: 'odoo_key');
+      await _credentials.clearKey(profile);
     } on Exception {
       // The current app stays locked and the next launch validates the key again.
     }
@@ -514,7 +527,12 @@ class Register extends ChangeNotifier {
     }, conflictAlgorithm: ConflictAlgorithm.replace);
   }
 
-  Future<void> configure(Odoo odoo, int config) async {
+  Future<void> configure(
+    Odoo odoo,
+    int config, {
+    String? username,
+    String? password,
+  }) async {
     if (busy) throw const OdooError('Espera a que termine la sincronización.');
     final switching = catalog != null && catalog!.config != config;
     final reconnecting = requiresSignIn;
@@ -546,10 +564,17 @@ class Register extends ChangeNotifier {
         'url': odoo.url,
         'db': odoo.database,
         'managed_key': true,
+        if (username ?? current?['login'] case final String login)
+          'login': login,
       };
       _savingCredentials = true;
       await _forgetInvalidKey;
-      await _secrets.write(key: 'odoo_key', value: odoo.key);
+      await _credentials.save(
+        next,
+        odoo.key,
+        username: username,
+        password: password,
+      );
       await _cache(next, fresh);
       if (switching || current == null) await _loadActiveOrders();
       await _loadHistory();
@@ -598,7 +623,7 @@ class Register extends ChangeNotifier {
       await _db.delete('register', where: 'id = ?', whereArgs: [1]);
       try {
         await _forgetInvalidKey;
-        await _secrets.delete(key: 'odoo_key');
+        if (profile case final current?) await _credentials.clear(current);
       } finally {
         final previous = _odoo;
         final managed = profile?['managed_key'] == true;

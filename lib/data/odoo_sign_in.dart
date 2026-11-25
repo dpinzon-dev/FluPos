@@ -5,6 +5,13 @@ import 'dart:io';
 import 'package:flu_pos/data/odoo.dart';
 import 'package:flu_pos/domain/pos.dart';
 
+class OdooLoginRejected extends OdooError {
+  const OdooLoginRejected([
+    super.message =
+        'Odoo rechazó el inicio de sesión. Revisa la base y tus credenciales.',
+  ]);
+}
+
 String serverUrl(String input) {
   final url = input.trim().replaceFirst(RegExp(r'/+$'), '');
   final uri = Uri.tryParse(url);
@@ -45,6 +52,9 @@ class OdooSignIn {
         .join()
         .timeout(const Duration(seconds: 15));
     if (response.statusCode != 200) {
+      if (path == '/web/session/authenticate' && response.statusCode == 401) {
+        throw const OdooLoginRejected();
+      }
       throw OdooError(
         'Odoo respondió HTTP ${response.statusCode}.',
         response.statusCode,
@@ -61,9 +71,29 @@ class OdooSignIn {
         'La dirección no devolvió una respuesta válida de Odoo.',
       );
     }
-    if (decoded is! PosRecord ||
-        decoded['error'] != null ||
-        !decoded.containsKey('result')) {
+    if (decoded is! PosRecord) {
+      throw const OdooError('Odoo rechazó la solicitud.');
+    }
+    if (decoded['error'] case final Map error) {
+      final data = error['data'];
+      final name = data is Map ? data['name'] : null;
+      if (path == '/web/session/authenticate' &&
+          name == 'odoo.exceptions.AccessDenied') {
+        throw const OdooLoginRejected();
+      }
+      final status = name == 'odoo.exceptions.AccessError'
+          ? 403
+          : name == 'odoo.exceptions.AccessDenied'
+          ? 401
+          : [
+              'odoo.exceptions.UserError',
+              'odoo.exceptions.ValidationError',
+            ].contains(name)
+          ? 400
+          : 500;
+      throw OdooError('Odoo rechazó la solicitud.', status);
+    }
+    if (!decoded.containsKey('result')) {
       throw const OdooError('Odoo rechazó la solicitud.');
     }
     return decoded['result'];
@@ -114,25 +144,18 @@ class OdooSignIn {
     String password, {
     int? expectedUser,
   }) async {
-    final dynamic session;
-    try {
-      session = await _rpc('/web/session/authenticate', {
-        'db': database,
-        'login': username,
-        'password': password,
-      });
-    } on OdooError {
-      throw const OdooError(
-        'Odoo rechazó el inicio de sesión. Revisa la base y tus credenciales.',
-      );
-    }
+    final session = await _rpc('/web/session/authenticate', {
+      'db': database,
+      'login': username,
+      'password': password,
+    });
     if (session is! PosRecord || session['uid'] is! int || _session == null) {
-      throw const OdooError(
+      throw const OdooLoginRejected(
         'Odoo no completó el inicio de sesión con contraseña.',
       );
     }
     if (expectedUser != null && session['uid'] != expectedUser) {
-      throw const OdooError(
+      throw const OdooLoginRejected(
         'Inicia sesión con el usuario de la caja guardada.',
       );
     }
@@ -166,10 +189,20 @@ class OdooSignIn {
       final context = action['context'];
       final key = context is PosRecord ? context['default_key'] : null;
       if (key is String && key.isNotEmpty) return Odoo(url, database, key);
-    } on OdooError {
+    } on TypeError {
+      throw const OdooError(
+        'Odoo devolvió una respuesta de conexión inválida.',
+      );
+    } on OdooError catch (error) {
+      if (error.status == null ||
+          error.status! >= 500 ||
+          error.status == 429 ||
+          error.status == 408) {
+        rethrow;
+      }
       // The browser session has authenticated, but key creation was denied.
     }
-    throw const OdooError(
+    throw const OdooLoginRejected(
       'Odoo no permitió crear la clave de conexión. Revisa los permisos de tu cuenta.',
     );
   }

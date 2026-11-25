@@ -52,7 +52,7 @@ class Odoo {
     'pos_contact_address',
   ];
   static const _customerIdType = 'l10n_latam_identification_type_id';
-  Odoo(this.url, this.database, this.key) {
+  Odoo(this.url, this.database, String key) : _key = key {
     final uri = Uri.tryParse(url);
     if (uri == null ||
         !['http', 'https'].contains(uri.scheme) ||
@@ -66,7 +66,11 @@ class Odoo {
 
   final String url;
   final String database;
-  final String key;
+  String _key;
+  String get key => _key;
+  Future<String?> Function()? onRenewCredentials;
+  Future<bool>? _renewingCredentials;
+  bool _closed = false;
   void Function()? onSignInRequired;
   final _http = HttpClient()..connectionTimeout = const Duration(seconds: 6);
 
@@ -75,13 +79,48 @@ class Odoo {
     String method,
     PosRecord args, {
     Duration responseTimeout = const Duration(seconds: 12),
+  }) => _call(model, method, args, responseTimeout, renew: true);
+
+  Future<bool> _renewCredentials(String rejectedKey) async {
+    if (_closed) return false;
+    if (key != rejectedKey) return true;
+    final running = _renewingCredentials;
+    if (running != null) return running;
+    final renew = onRenewCredentials;
+    if (renew == null) return false;
+    final pending = () async {
+      final refreshed = await renew();
+      if (_closed ||
+          refreshed == null ||
+          refreshed.isEmpty ||
+          refreshed == rejectedKey) {
+        return false;
+      }
+      _key = refreshed;
+      return true;
+    }();
+    _renewingCredentials = pending;
+    try {
+      return await pending;
+    } finally {
+      if (identical(_renewingCredentials, pending)) _renewingCredentials = null;
+    }
+  }
+
+  Future<dynamic> _call(
+    String model,
+    String method,
+    PosRecord args,
+    Duration responseTimeout, {
+    required bool renew,
   }) async {
+    final requestKey = key;
     final request = await _http.postUrl(
       Uri.parse('$url/json/2/$model/$method'),
     );
     request.followRedirects = false;
     request.headers.contentType = ContentType.json;
-    request.headers.set('Authorization', 'Bearer $key');
+    request.headers.set('Authorization', 'Bearer $requestKey');
     request.headers.set('X-Odoo-Database', database);
     final payload = utf8.encode(jsonEncode(args));
     request.contentLength = payload.length;
@@ -92,6 +131,9 @@ class Odoo {
         .join()
         .timeout(const Duration(seconds: 15));
     if (response.statusCode == 401) {
+      if (renew && await _renewCredentials(requestKey)) {
+        return _call(model, method, args, responseTimeout, renew: false);
+      }
       onSignInRequired?.call();
       throw const OdooSignInRequired();
     }
@@ -270,7 +312,12 @@ class Odoo {
     }
   }
 
-  void close() => _http.close(force: true);
+  void close() {
+    _closed = true;
+    onSignInRequired = null;
+    onRenewCredentials = null;
+    _http.close(force: true);
+  }
 
   Future<void> revokeAndClose() async {
     try {

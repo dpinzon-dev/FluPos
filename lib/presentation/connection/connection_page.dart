@@ -20,7 +20,9 @@ class _ConnectionPageState extends State<ConnectionPage> {
   late final db = TextEditingController(
     text: widget.register.profile?['db'] as String? ?? '',
   );
-  final username = TextEditingController();
+  late final username = TextEditingController(
+    text: widget.register.profile?['login'] as String? ?? '',
+  );
   final password = TextEditingController();
   bool showPassword = false;
   List<String> databases = [];
@@ -110,12 +112,14 @@ class _ConnectionPageState extends State<ConnectionPage> {
     Odoo? odoo;
     OdooSignIn? connection;
     var adopted = false;
+    final loginName = username.text.trim();
+    final loginPassword = password.text;
     try {
       connection = OdooSignIn(url.text);
       odoo = await connection.login(
         db.text.trim(),
-        username.text.trim(),
-        password.text,
+        loginName,
+        loginPassword,
         expectedUser: widget.register.profile?['uid'] as int?,
       );
       if (!mounted) return;
@@ -127,7 +131,12 @@ class _ConnectionPageState extends State<ConnectionPage> {
       if (reconnecting &&
           current != null &&
           choices.any((choice) => choice['id'] == current.config)) {
-        await widget.register.configure(odoo, current.config);
+        await widget.register.configure(
+          odoo,
+          current.config,
+          username: loginName,
+          password: loginPassword,
+        );
         adopted = true;
         return;
       }
@@ -165,7 +174,12 @@ class _ConnectionPageState extends State<ConnectionPage> {
         ),
       );
       if (selected == null || !mounted) return;
-      await widget.register.configure(odoo, selected);
+      await widget.register.configure(
+        odoo,
+        selected,
+        username: loginName,
+        password: loginPassword,
+      );
       adopted = true;
       if (current != null && !reconnecting && mounted) Navigator.pop(context);
     } catch (e) {

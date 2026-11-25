@@ -4,7 +4,7 @@ import 'package:flu_pos/data/odoo.dart';
 import 'package:flu_pos/data/register_database.dart';
 import 'package:flu_pos/domain/pos.dart';
 import 'package:flutter/services.dart';
-import 'package:flutter_secure_storage/flutter_secure_storage.dart';
+import 'package:flu_pos/data/odoo_credentials.dart';
 
 const backgroundRegisterChannel = MethodChannel('flupos/background_register');
 
@@ -34,16 +34,24 @@ Future<void> refreshBackgroundRegister() async {
   try {
     final saved = (await db.query('register')).singleOrNull;
     if (saved == null) return;
-    final key = await const FlutterSecureStorage().read(key: 'odoo_key');
-    if (key == null) return;
+    final profile = jsonDecode(saved['profile'] as String) as PosRecord;
+    const credentials = OdooCredentials();
+    final key = await credentials.readKey(profile);
+    if (key == null && !await credentials.hasLogin(profile)) return;
     final latest = (await db.query(
       'register',
       columns: ['profile'],
     )).singleOrNull;
     if (latest?['profile'] != saved['profile']) return;
-    final profile = jsonDecode(saved['profile'] as String) as PosRecord;
     final cached = Catalog(jsonDecode(saved['catalog'] as String) as PosRecord);
-    odoo = Odoo(profile['url'] as String, profile['db'] as String, key);
+    final client = Odoo(
+      profile['url'] as String,
+      profile['db'] as String,
+      key ?? '',
+    );
+    odoo = client;
+    client.onRenewCredentials = () =>
+        credentials.renew(client, profile['uid'] as int);
     final fresh = await fetchOpenRegister(odoo, cached);
     if (fresh == null) return;
 

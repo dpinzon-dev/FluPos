@@ -5,6 +5,7 @@ import 'package:flu_pos/data/register_database.dart';
 import 'package:flu_pos/domain/pos.dart';
 import 'package:flutter/services.dart';
 import 'package:flu_pos/data/odoo_credentials.dart';
+import 'package:flu_pos/data/catalog_cache.dart';
 
 const backgroundRegisterChannel = MethodChannel('flupos/background_register');
 
@@ -32,7 +33,7 @@ Future<void> refreshBackgroundRegister() async {
   final db = await openRegisterDatabase(singleInstance: false);
   Odoo? odoo;
   try {
-    final saved = (await db.query('register')).singleOrNull;
+    final saved = await db.transaction(readCachedRegister);
     if (saved == null) return;
     final profile = jsonDecode(saved['profile'] as String) as PosRecord;
     const credentials = OdooCredentials();
@@ -56,11 +57,8 @@ Future<void> refreshBackgroundRegister() async {
     if (fresh == null) return;
 
     // A foreground update, a switch of register, or logout wins over this job.
-    await db.update(
-      'register',
-      {'catalog': jsonEncode(fresh.data)},
-      where: 'id = ? AND profile = ? AND catalog = ?',
-      whereArgs: [saved['id'], saved['profile'], saved['catalog']],
+    await db.transaction(
+      (db) => updateCachedCatalog(db, saved, jsonEncode(fresh.data)),
     );
   } finally {
     odoo?.close();

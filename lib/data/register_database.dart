@@ -1,6 +1,7 @@
 import 'dart:convert';
 import 'package:sqflite/sqflite.dart';
 import 'package:flu_pos/domain/pos.dart';
+import 'package:flu_pos/data/catalog_cache.dart';
 
 String registerScope(PosRecord profile) =>
     jsonEncode([profile['url'], profile['db'], profile['uid']]);
@@ -9,7 +10,7 @@ Future<Database> openRegisterDatabase({bool singleInstance = true}) async {
   return openDatabase(
     '${await getDatabasesPath()}/flupos.db',
     singleInstance: singleInstance,
-    version: 11,
+    version: 12,
     onCreate: (db, _) async {
       await db.execute(
         'CREATE TABLE active_orders (scope TEXT NOT NULL, config INTEGER NOT NULL, payload TEXT NOT NULL, PRIMARY KEY (scope, config))',
@@ -20,6 +21,7 @@ Future<Database> openRegisterDatabase({bool singleInstance = true}) async {
       await db.execute(
         'CREATE TABLE register (id INTEGER PRIMARY KEY, profile TEXT NOT NULL, catalog TEXT NOT NULL)',
       );
+      await createCatalogChunks(db);
       await db.execute(
         'CREATE TABLE outbox (uuid TEXT PRIMARY KEY, date TEXT NOT NULL, payload TEXT NOT NULL, remote TEXT, error TEXT, blocked INTEGER NOT NULL DEFAULT 0, config INTEGER, scope TEXT NOT NULL)',
       );
@@ -49,9 +51,14 @@ Future<Database> openRegisterDatabase({bool singleInstance = true}) async {
       }
       if (oldVersion < 2) {
         await db.execute('ALTER TABLE outbox ADD COLUMN config INTEGER');
-        final saved = (await db.query('register')).singleOrNull;
+        final saved = (await db.query(
+          'register',
+          columns: ['id'],
+        )).singleOrNull;
         if (saved != null) {
-          final data = jsonDecode(saved['catalog'] as String) as PosRecord;
+          final data =
+              jsonDecode(await readLegacyCatalog(db, saved['id'] as int))
+                  as PosRecord;
           await db.update('outbox', {'config': data['config']});
         }
       }
@@ -66,7 +73,10 @@ Future<Database> openRegisterDatabase({bool singleInstance = true}) async {
         await db.execute('ALTER TABLE settings ADD COLUMN printer TEXT');
       }
       if (oldVersion < 8) {
-        final saved = (await db.query('register')).singleOrNull;
+        final saved = (await db.query(
+          'register',
+          columns: ['profile'],
+        )).singleOrNull;
         final scope = saved == null
             ? ''
             : registerScope(
@@ -113,6 +123,7 @@ Future<Database> openRegisterDatabase({bool singleInstance = true}) async {
       if (oldVersion < 11) {
         await db.execute('ALTER TABLE settings ADD COLUMN theme_color TEXT');
       }
+      if (oldVersion < 12) await migrateCatalogChunks(db);
     },
   );
 }

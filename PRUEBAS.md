@@ -64,3 +64,9 @@ El APK de depuración x86-64 compiló e instaló en el emulador. La navegación 
 ## Reorganización, teclado e inventario
 
 El análisis estático quedó limpio y pasaron las tres pruebas de Flutter. La prueba de cobro comprobó el separador de miles, el botón 000, el borrado completo con C, el bloqueo de pagos insuficientes y el cambio. El APK x86-64 compiló e instaló sobre la versión anterior. En el emulador se comprobó el orden de los tres botones para ambas manos. En Odoo se verificó el inventario de cinco productos en la ubicación de la caja y se recuperó un ticket con su número y pago. La impresión en una impresora física queda pendiente.
+
+## Regresión CursorWindow — 26 de noviembre de 2026
+
+- Se reprodujo el error de la lectura completa de `register` en Medium Phone con un catálogo de 8.388.659 bytes, en una app de prueba aislada y con el emulador en modo de solo lectura. La división en bloques de hasta 65.536 bytes permitió reconstruir exactamente el catálogo y conservó la venta pendiente y el carrito de la prueba.
+- Las pruebas automatizadas usan SQLite nativo y un límite de fila equivalente al de Android. Cubren un catálogo de más de 6 MiB con imágenes y Unicode, reversión de migraciones y escrituras interrumpidas, detección de bloques perdidos y rechazo de actualizaciones de segundo plano obsoletas.
+- No se accedió a la base de datos del teléfono del usuario. La recuperación de sus datos se ejecuta al actualizar e iniciar la app, sin borrar datos ni desinstalarla.

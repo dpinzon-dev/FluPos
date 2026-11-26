@@ -30,7 +30,7 @@ void main() {
             final statement = call.arguments['sql'] as String;
             if (statement == 'PRAGMA user_version') {
               return [
-                {'user_version': 11},
+                {'user_version': 12},
               ];
             }
             if (statement.contains('FROM register')) {
@@ -61,6 +61,10 @@ void main() {
               ];
             }
             return <Map<String, Object?>>[];
+          case 'execute':
+            return call.arguments['inTransaction'] == true
+                ? {'transactionId': 1}
+                : null;
           default:
             throw StateError('Unexpected database call: ${call.method}');
         }

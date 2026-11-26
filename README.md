@@ -38,7 +38,7 @@ Las tres pantallas quedan en la navegación inferior, al alcance del pulgar. Las
 
 ## Persistencia y sincronización
 
-SQLite guarda el catálogo completo en una operación y cada venta confirmada en la cola de salida antes de limpiar el carrito. Tras reiniciar, los pedidos siguen disponibles. FluPos conserva un UUID por pedido, línea y pago y guarda la hora de confirmación del cobro en UTC. Al sincronizar verifica también la sesión y la fecha de la venta en Odoo.
+SQLite guarda el catálogo en bloques de 64 KiB dentro de una transacción, para que las imágenes no superen el límite de lectura por fila de Android. La actualización migra el catálogo existente sin descargarlo de nuevo. Las lecturas usan una misma instantánea y una actualización de segundo plano se descarta si cambió la cuenta o el catálogo desde que se inició. Cada venta confirmada se guarda en la cola de salida antes de limpiar el carrito. Tras reiniciar, los pedidos siguen disponibles. FluPos conserva un UUID por pedido, línea y pago y guarda la hora de confirmación del cobro en UTC. Al sincronizar verifica también la sesión y la fecha de la venta en Odoo.
 
 Con **FluPos Session Guard 19.0.1.1.0** o posterior, la app espera avisos de Odoo por una petición JSON-2 de hasta 22 segundos. Odoo despierta la petición al confirmar cambios de productos, inventario o sesión. La app guarda el último aviso procesado en SQLite y recupera los pendientes al reconectarse. Odoo conserva los avisos al menos siete días. Si el historial necesario ya se eliminó o cambió una configuración compartida como las tarifas, la app descarga el catálogo completo. Si hay un proxy HTTP, debe permitir respuestas de más de 22 segundos.
 

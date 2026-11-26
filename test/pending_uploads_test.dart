@@ -56,7 +56,7 @@ void main() {
             final statement = args['sql'] as String;
             if (statement == 'PRAGMA user_version') {
               return [
-                {'user_version': 11},
+                {'user_version': 12},
               ];
             }
             if (statement.contains('FROM outbox')) return [record];
@@ -74,6 +74,8 @@ void main() {
             record['blocked'] = reconciliationDiscarded;
             record['error'] = Register.uploadDiscardedNotice;
             return 1;
+          case 'execute':
+            return args['inTransaction'] == true ? {'transactionId': 1} : null;
           default:
             throw StateError('Unexpected database call: ${call.method}');
         }

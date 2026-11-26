@@ -11,6 +11,7 @@ import 'package:uuid/uuid.dart';
 import 'package:flu_pos/data/odoo.dart';
 import 'package:flu_pos/data/odoo_credentials.dart';
 import 'package:flu_pos/data/register_database.dart';
+import 'package:flu_pos/data/catalog_cache.dart';
 import 'package:flu_pos/domain/pos.dart';
 import 'package:flu_pos/domain/sale_reconciliation.dart';
 
@@ -215,7 +216,7 @@ class Register extends ChangeNotifier {
     language = settings?['language'] as String? ?? 'es';
     _quickProducts =
         jsonDecode(settings?['quick_products'] as String? ?? '{}') as PosRecord;
-    final saved = (await _db.query('register')).singleOrNull;
+    final saved = await _db.transaction(readCachedRegister);
     if (saved != null) {
       profile = jsonDecode(saved['profile'] as String) as PosRecord;
       catalog = Catalog(jsonDecode(saved['catalog'] as String) as PosRecord);
@@ -601,11 +602,9 @@ class Register extends ChangeNotifier {
 
   Future<void> _cache(PosRecord next, Catalog fresh) async {
     fresh.data['hide_cop_decimals'] = hideCopDecimals;
-    await _db.insert('register', {
-      'id': 1,
-      'profile': jsonEncode(next),
-      'catalog': jsonEncode(fresh.data),
-    }, conflictAlgorithm: ConflictAlgorithm.replace);
+    await _db.transaction(
+      (db) => writeCachedRegister(db, jsonEncode(next), jsonEncode(fresh.data)),
+    );
     profile = next;
     catalog = fresh;
   }
@@ -620,7 +619,14 @@ class Register extends ChangeNotifier {
     }
     busy = true;
     try {
-      await _db.delete('register', where: 'id = ?', whereArgs: [1]);
+      await _db.transaction((db) async {
+        await db.delete(
+          'catalog_chunks',
+          where: 'register_id = ?',
+          whereArgs: [1],
+        );
+        await db.delete('register', where: 'id = ?', whereArgs: [1]);
+      });
       try {
         await _forgetInvalidKey;
         if (profile case final current?) await _credentials.clear(current);

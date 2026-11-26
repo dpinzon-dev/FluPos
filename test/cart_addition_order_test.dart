@@ -42,7 +42,7 @@ void main() {
           case 'query':
             return call.arguments['sql'] == 'PRAGMA user_version'
                 ? <PosRecord>[
-                    {'user_version': 11},
+                    {'user_version': 12},
                   ]
                 : <PosRecord>[];
           case 'insert':
@@ -52,6 +52,10 @@ void main() {
                   .last;
             }
             return 1;
+          case 'execute':
+            return call.arguments['inTransaction'] == true
+                ? {'transactionId': 1}
+                : null;
           default:
             throw StateError('Unexpected database call: ${call.method}');
         }

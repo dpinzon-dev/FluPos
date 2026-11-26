@@ -34,7 +34,7 @@ void main() {
           case 'query':
             if (call.arguments['sql'] == 'PRAGMA user_version') {
               return [
-                {'user_version': 11},
+                {'user_version': 12},
               ];
             }
             return <PosRecord>[];
@@ -44,6 +44,10 @@ void main() {
                 .whereType<String>()
                 .last;
             return 1;
+          case 'execute':
+            return call.arguments['inTransaction'] == true
+                ? {'transactionId': 1}
+                : null;
           default:
             throw StateError('Unexpected database call: ${call.method}');
         }

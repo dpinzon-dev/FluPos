@@ -3,6 +3,7 @@ import 'package:flu_pos/application/register.dart';
 import 'package:flu_pos/domain/pos.dart';
 import 'package:flu_pos/presentation/app_language.dart';
 import 'package:flu_pos/presentation/app_theme.dart';
+import 'package:flu_pos/presentation/settings/app_version_footer.dart';
 import 'package:flu_pos/presentation/settings/register_check_setting.dart';
 import 'package:flu_pos/presentation/settings/printer_settings.dart';
 
@@ -302,6 +303,11 @@ class SettingsPage extends StatelessWidget {
                 ),
               ),
             ),
+          const Divider(height: 32),
+          const Padding(
+            padding: EdgeInsets.only(bottom: 16),
+            child: AppVersionFooter(),
+          ),
         ],
       ),
     ),

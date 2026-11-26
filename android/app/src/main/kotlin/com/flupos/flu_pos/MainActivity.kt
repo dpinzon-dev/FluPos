@@ -31,6 +31,7 @@ class MainActivity : FlutterActivity() {
         MethodChannel(flutterEngine.dartExecutor.binaryMessenger, "flupos/device")
             .setMethodCallHandler { call, result ->
                 when (call.method) {
+                    "appInfo" -> result.success(appInfo())
                     "registerCheckTime" -> result.success(RegisterCheckJob.checkTime(this))
                     "setRegisterCheckTime" -> {
                         val minutes = call.argument<Int>("minutes")
@@ -104,6 +105,21 @@ class MainActivity : FlutterActivity() {
         } else {
             vibrator.vibrate(55L)
         }
+    }
+
+    @Suppress("DEPRECATION")
+    private fun appInfo(): Map<String, String> {
+        val info = packageManager.getPackageInfo(packageName, 0)
+        val buildNumber = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.P) {
+            info.longVersionCode
+        } else {
+            info.versionCode.toLong()
+        }
+        return mapOf(
+            "name" to applicationInfo.loadLabel(packageManager).toString(),
+            "version" to (info.versionName ?: ""),
+            "buildNumber" to buildNumber.toString()
+        )
     }
 
     private fun prepareScanSound() {

@@ -10,6 +10,8 @@ extension AppLanguage on BuildContext {
 
 const _translations = {
   'en': {
+    'Versión': 'Version',
+    'Versión no disponible': 'Version unavailable',
     'Color principal': 'Main color',
     'Vinotinto de Odoo': 'Odoo burgundy',
     'Azul': 'Blue',

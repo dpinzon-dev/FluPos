@@ -146,6 +146,17 @@ Future<void> main() async {
   print(
     'FLUPOS_BENCH_RESULT ${jsonEncode({'total_ms': watch.elapsedMicroseconds / 1000, 'stages_ms': stages, 'max_timer_gap_ms': maxGap, 'peak_rss_mb': peakRss / (1024 * 1024), 'history': register.history.length, 'products': register.catalog!.products.length, 'requires_sign_in': register.requiresSignIn})}',
   );
+  final pageWatch = Stopwatch()..start();
+  final page = await register.ticketPage();
+  pageWatch.stop();
+  final oldest = await register.ticketPage(query: 'POS/0');
+  final db = await openRegisterDatabase();
+  final stored = (await db.rawQuery(
+    'SELECT COUNT(*) AS n FROM outbox',
+  )).single['n'];
+  print(
+    'FLUPOS_BENCH_PAGE ${jsonEncode({'first_page_ms': pageWatch.elapsedMicroseconds / 1000, 'rows': page.rows.length, 'has_more': page.hasMore, 'stored': stored, 'oldest_found': oldest.rows.any((r) => r['remote'] == 'POS/0')})}',
+  );
   await register.sync();
   register.dispose();
   await server.close(force: true);

@@ -12,6 +12,9 @@ const _translations = {
   'en': {
     'Versión': 'Version',
     'Versión no disponible': 'Version unavailable',
+    'Cargar más': 'Load more',
+    'Reintentar': 'Retry',
+    'No se pudieron cargar los tickets.': 'Could not load tickets.',
     'Color principal': 'Main color',
     'Vinotinto de Odoo': 'Odoo burgundy',
     'Azul': 'Blue',

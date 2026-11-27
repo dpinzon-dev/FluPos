@@ -16,7 +16,7 @@ Future<Database> _openRegisterDatabase({required bool singleInstance}) async {
   return openDatabase(
     '${await getDatabasesPath()}/flupos.db',
     singleInstance: singleInstance,
-    version: 12,
+    version: 13,
     onCreate: (db, _) async {
       await db.execute(
         'CREATE TABLE active_orders (scope TEXT NOT NULL, config INTEGER NOT NULL, payload TEXT NOT NULL, PRIMARY KEY (scope, config))',
@@ -31,6 +31,7 @@ Future<Database> _openRegisterDatabase({required bool singleInstance}) async {
       await db.execute(
         'CREATE TABLE outbox (uuid TEXT PRIMARY KEY, date TEXT NOT NULL, payload TEXT NOT NULL, remote TEXT, error TEXT, blocked INTEGER NOT NULL DEFAULT 0, config INTEGER, scope TEXT NOT NULL)',
       );
+      await _createTicketIndexes(db);
     },
     onUpgrade: (db, oldVersion, _) async {
       if (oldVersion < 5) {
@@ -130,6 +131,16 @@ Future<Database> _openRegisterDatabase({required bool singleInstance}) async {
         await db.execute('ALTER TABLE settings ADD COLUMN theme_color TEXT');
       }
       if (oldVersion < 12) await migrateCatalogChunks(db);
+      if (oldVersion < 13) await _createTicketIndexes(db);
     },
+  );
+}
+
+Future<void> _createTicketIndexes(DatabaseExecutor db) async {
+  await db.execute(
+    'CREATE INDEX IF NOT EXISTS outbox_scope_date ON outbox(scope, config, date)',
+  );
+  await db.execute(
+    'CREATE INDEX IF NOT EXISTS outbox_scope_remote ON outbox(scope, config, remote)',
   );
 }

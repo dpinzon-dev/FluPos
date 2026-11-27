@@ -40,6 +40,37 @@ Los primeros arranques tras instalar el APK optimizado tuvieron pausas de
 482–505 ms al abrir SQLite; no se afirma que todas las pausas hayan desaparecido.
 El emulador y la latencia simulada no sustituyen una medición en el teléfono real.
 
+## Historial paginado (1.0.45)
+
+La carga inicial consulta únicamente pedidos locales sin enviar con estados de
+atención (0, 1, 2 y 3). Los tickets sincronizados y los descartados se consultan
+al entrar en Pedidos, en páginas de 50 ordenadas por fecha y secuencia local.
+Las búsquedas consultan SQLite, incluyendo códigos locales antiguos. Consultar
+un reembolso recupera sus registros locales independientemente de las páginas
+visibles. La migración 13 añade dos índices; conserva tickets, catálogo y carritos.
+
+Se repitió la prueba release en el mismo emulador con 600 productos y 3.000
+tickets sincronizados. Se excluyó un arranque de calentamiento por variante;
+la actualización de índices quedó fuera de las muestras posteriores.
+
+| Mediana de tres arranques | 1.0.44 | 1.0.45 |
+| --- | ---: | ---: |
+| `Register.open()` | 1.462,23 ms | 1.100,41 ms |
+| Etapa de historial/pendientes | 635,82 ms | 15,52 ms |
+| RSS máximo observado | 219,59 MiB | 190,34 MiB |
+
+La recuperación inicial bajó un 24,7 % adicional en esta prueba. Tiempos:
+antes 1.380,88 / 1.545,20 / 1.462,23 ms; después 992,13 / 1.100,41 / 1.462,23 ms.
+Se observó variación en la lectura del catálogo, especialmente en la tercera
+muestra posterior. El resultado sigue siendo orientativo, no una medición en el
+teléfono del usuario ni del arranque completo de Flutter.
+
+En las tres muestras posteriores había cero tickets históricos en memoria al
+terminar `open()`, 3.000 tickets persistidos, 50 en la primera consulta y una
+coincidencia al buscar `POS/0`, el más antiguo. La primera página tardó entre
+13,92 y 17,60 ms. `FLUPOS_BENCH_PAGE` recoge estas comprobaciones fuera del tiempo
+de arranque y de su muestreo de memoria.
+
 ## Repetir la prueba
 
 Con el SDK, JDK, Flutter y la caché de Gradle configurados como para compilar la

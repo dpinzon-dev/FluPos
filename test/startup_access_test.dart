@@ -91,7 +91,7 @@ void main() {
               final sql = call.arguments['sql'] as String;
               if (sql == 'PRAGMA user_version') {
                 return [
-                  {'user_version': 12},
+                  {'user_version': 13},
                 ];
               }
               if (sql.contains('FROM register')) {
@@ -127,6 +127,9 @@ void main() {
                 return [
                   {
                     'uuid': 'old',
+                    'ticket_sequence': 42,
+                    'date': '2026-11-27 12:00:00',
+                    'config': 7,
                     'remote': 'POS/1',
                     'blocked': 0,
                     'payload': '{"receipt_local_code":"LOCAL-1","lines":[]}',
@@ -177,7 +180,11 @@ void main() {
         );
         expect(register.cart, {10: 2});
         expect(register.catalog!.products.single['id'], 10);
-        expect(register.history.single['order'], isA<SavedSaleOrder>());
+        expect(
+          register.history,
+          isEmpty,
+          reason: 'Los tickets sincronizados no se cargan al abrir.',
+        );
         expect(
           savedLoginReads,
           0,
@@ -189,10 +196,9 @@ void main() {
         expect(register.requiresSignIn, rejected);
         expect(register.canSell, !rejected);
         expect(register.cart, {10: 2});
-        expect(
-          register.history.single['order']['receipt_local_code'],
-          'LOCAL-1',
-        );
+        final page = await register.ticketPage(query: 'LOCAL-1');
+        expect(page.rows.single['order'], isA<SavedSaleOrder>());
+        expect(page.rows.single['order']['receipt_local_code'], 'LOCAL-1');
         await register.sync();
       },
     );

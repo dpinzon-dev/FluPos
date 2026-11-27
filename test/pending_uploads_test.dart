@@ -33,6 +33,7 @@ void main() {
         ],
       };
       final record = <String, Object?>{
+        'ticket_sequence': 1,
         'uuid': 'sale-uuid',
         'date': date,
         'blocked': 1,
@@ -56,7 +57,7 @@ void main() {
             final statement = args['sql'] as String;
             if (statement == 'PRAGMA user_version') {
               return [
-                {'user_version': 12},
+                {'user_version': 13},
               ];
             }
             if (statement.contains('FROM outbox')) return [record];
@@ -133,8 +134,10 @@ void main() {
       expect(find.text('No hay envíos pendientes.'), findsOneWidget);
       expect(register.pending, 0);
       expect(register.status, isNull);
-      expect(register.history.single['blocked'], reconciliationDiscarded);
-      expect(register.history.single['order'], saved);
+      expect(register.history, isEmpty);
+      final retained = (await register.ticketPage()).rows.single;
+      expect(retained['blocked'], reconciliationDiscarded);
+      expect(retained['order'], saved);
       expect(await register.discardPendingUpload('sale-uuid'), isFalse);
       await tester.pump(const Duration(seconds: 3));
     },

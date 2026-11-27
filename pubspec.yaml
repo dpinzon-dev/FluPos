@@ -1,7 +1,7 @@
 name: flu_pos
 description: Punto de venta Android offline para Odoo 19.
 publish_to: none
-version: 1.0.44+45
+version: 1.0.45+46
 
 environment:
   sdk: ^3.12.2

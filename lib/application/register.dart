@@ -14,7 +14,7 @@ import 'package:flu_pos/data/odoo_credentials.dart';
 import 'package:flu_pos/data/register_database.dart';
 import 'package:flu_pos/data/catalog_cache.dart';
 import 'package:flu_pos/data/database_retry.dart';
-import 'package:flu_pos/data/saved_sale_order.dart';
+import 'package:flu_pos/data/local_tickets.dart';
 import 'package:flu_pos/domain/pos.dart';
 import 'package:flu_pos/domain/sale_reconciliation.dart';
 
@@ -47,7 +47,13 @@ class Register extends ChangeNotifier {
   bool get requiresSignIn => _requiresSignIn;
   Future<void>? _forgetInvalidKey;
   bool _savingCredentials = false;
+
+  /// Unsent orders needing attention. Historical pages are loaded separately.
   List<PosRecord> history = [];
+  LocalTickets? _tickets;
+  final _refundHistory = <String, PosRecord>{};
+  String? _historyScope;
+  int ticketRevision = 0;
   List<ActiveOrder> activeOrders = [ActiveOrder(1)];
   int activeOrderId = 1;
   ActiveOrder get activeOrder =>
@@ -215,6 +221,7 @@ class Register extends ChangeNotifier {
 
   Future<void> open() async {
     _db = await _startupStep('database', openRegisterDatabase);
+    _tickets = LocalTickets(_db);
     final settings = (await _startupStep(
       'settings',
       () => retryDatabaseBusy(() => _db.query('settings')),
@@ -368,12 +375,16 @@ class Register extends ChangeNotifier {
 
   String money(num value) => catalog!.money(value, symbol: showCurrencySymbol);
 
-  Future<List<PosRecord>> recentOrders({String? ticket}) {
+  Future<List<PosRecord>> recentOrders({String? ticket}) async {
     final odoo = _odoo;
     if (odoo == null) {
       throw const OdooError('Inicia sesión para consultar pedidos en Odoo.');
     }
-    return odoo.recentOrders(catalog!, ticket: ticket);
+    final result = await odoo.recentOrders(catalog!, ticket: ticket);
+    await _loadRefundHistory(
+      result.map((r) => r['id']).whereType<int>().toSet(),
+    );
+    return result;
   }
 
   Future<PosRecord> findRemoteOrder(PosRecord order) async {
@@ -385,10 +396,13 @@ class Register extends ChangeNotifier {
       catalog!,
       uuid: order['uuid'] as String,
     );
-    return matches.singleOrNull ??
+    final result =
+        matches.singleOrNull ??
         (throw const OdooError(
           'El ticket todavía no está confirmado en Odoo.',
         ));
+    if (result['id'] case final int id) await _loadRefundHistory({id});
+    return result;
   }
 
   Future<PosRecord> ticketForPrint(PosRecord order) async {
@@ -438,9 +452,60 @@ class Register extends ChangeNotifier {
     return odoo.receipt(catalog!, order);
   }
 
-  Iterable<PosRecord> _refunds(int id) => history.where(
-    (row) => (row['order'] as PosRecord)['flu_refund_of'] == id,
-  );
+  Iterable<PosRecord> _refunds(int id) => [
+    ...history,
+    ..._refundHistory.values.where(
+      (r) => !history.any((h) => h['uuid'] == r['uuid']),
+    ),
+  ].where((row) => (row['order'] as PosRecord)['flu_refund_of'] == id);
+
+  Future<void> _loadRefundHistory(Set<int> ids) async {
+    if (_tickets == null || ids.isEmpty || catalog == null) return;
+    final scope = _scope;
+    final config = catalog!.config;
+    final rows = await _tickets!.refunds(scope, config, ids);
+    if (_scope != scope || catalog?.config != config) return;
+    _refundHistory.removeWhere(
+      (_, r) => ids.contains((r['order'] as PosRecord)['flu_refund_of']),
+    );
+    for (final row in rows) {
+      _refundHistory[row['uuid'] as String] = row;
+    }
+  }
+
+  Future<TicketPage> ticketPage({
+    String query = '',
+    bool reconcile = false,
+    TicketCursor? before,
+  }) async {
+    final store = _tickets;
+    if (store == null || catalog == null) {
+      return TicketPage(
+        history
+            .where(
+              (r) =>
+                  (!reconcile || needsReconciliation(r)) &&
+                  matchesTicket(r, query.trim().toLowerCase()),
+            )
+            .toList(),
+        null,
+        false,
+      );
+    }
+    final scope = _scope;
+    final config = catalog!.config;
+    final result = await store.page(
+      scope,
+      config,
+      query: query,
+      reconcile: reconcile,
+      before: before,
+    );
+    if (_scope != scope || catalog?.config != config) {
+      return const TicketPage([], null, false);
+    }
+    return result;
+  }
 
   bool hasPendingRefund(int id) => _refunds(id).any(isPendingUpload);
 
@@ -518,12 +583,17 @@ class Register extends ChangeNotifier {
         notifyListeners();
       }
       await sync(preferredUuid: order['uuid'] as String);
-      final saved = history.firstWhere((row) => row['uuid'] == order['uuid']);
-      if (saved['remote'] == null) {
+      final saved = await _tickets!.find(
+        _scope,
+        current.config,
+        order['uuid'] as String,
+      );
+      if (saved == null || saved['remote'] == null) {
         throw const OdooError(
           'Devolución pendiente de confirmar en Odoo. Consulta Pedidos antes de entregar el efectivo.',
         );
       }
+      _refundHistory[order['uuid'] as String] = saved;
       return saved['order'] as PosRecord;
     } finally {
       refundingOrderId = null;
@@ -702,6 +772,9 @@ class Register extends ChangeNotifier {
         connected = false;
         status = null;
         history = [];
+        _refundHistory.clear();
+        _historyScope = null;
+        ticketRevision++;
         activeOrders = [ActiveOrder(1)];
         activeOrderId = 1;
         if (managed) {
@@ -837,22 +910,25 @@ class Register extends ChangeNotifier {
       history = [];
       return;
     }
-    history =
-        (await _db.query(
-          'outbox',
-          columns: ['rowid AS ticket_sequence', '*'],
-          where: 'scope = ? AND config = ?',
-          whereArgs: [_scope, config],
-          orderBy: 'date DESC, rowid DESC',
-        )).map((row) {
-          final order = SavedSaleOrder(
-            row['payload'] as String,
-            date: row['date'] as String?,
-            config: row['config'] as int?,
-            sequence: row['ticket_sequence'],
-          );
-          return {...row, 'order': order};
-        }).toList();
+    final scope = _scope;
+    final rows = await _tickets!.attention(scope, config);
+    if (_scope != scope || catalog?.config != config) return;
+    final key = '$scope:$config';
+    List<Object?> state(List<PosRecord> records) => [
+      for (final r in records) ...[
+        r['uuid'],
+        r['remote'],
+        r['blocked'],
+        r['error'],
+        r['payload'],
+      ],
+    ];
+    if (_historyScope != key || !listEquals(state(history), state(rows))) {
+      ticketRevision++;
+    }
+    if (_historyScope != key) _refundHistory.clear();
+    _historyScope = key;
+    history = rows;
   }
 
   Future<void> _enqueue(
@@ -1287,6 +1363,7 @@ class Register extends ChangeNotifier {
         },
         ...history,
       ];
+      ticketRevision++;
     } finally {
       saving = false;
       notifyListeners();
@@ -1447,6 +1524,13 @@ class Register extends ChangeNotifier {
             'uuid = ? AND scope = ? AND config = ? AND remote IS NULL AND blocked = ?',
         whereArgs: [uuid, _scope, config, row['blocked']],
       );
+      if (changed != 0 && (row['order'] as PosRecord)['flu_refund_of'] is int) {
+        _refundHistory[uuid] = {
+          ...row,
+          'blocked': reconciliationDiscarded,
+          'error': uploadDiscardedNotice,
+        };
+      }
       return changed != 0;
     } finally {
       try {
@@ -1493,9 +1577,18 @@ class Register extends ChangeNotifier {
       whereArgs: [order['uuid'], _scope],
     );
     final waiter = _printingTickets[order['uuid']];
+    if (order['flu_refund_of'] is int) {
+      _refundHistory[order['uuid'] as String] = {
+        'uuid': order['uuid'],
+        'remote': remote['name'],
+        'blocked': 0,
+        'order': saved,
+      };
+    }
     if (waiter != null && !waiter.isCompleted) waiter.complete(saved);
     connected = true;
     status = 'Ventas sincronizadas';
+    ticketRevision++;
   }
 
   Future<void> _runSync({

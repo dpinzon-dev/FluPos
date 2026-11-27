@@ -1,3 +1,5 @@
+import 'dart:async';
+
 import 'package:flu_pos/presentation/checkout/numeric_keypad.dart';
 import 'package:flutter/material.dart';
 import 'package:flu_pos/domain/pos.dart';
@@ -5,6 +7,7 @@ import 'package:flu_pos/domain/sale_reconciliation.dart';
 import 'package:flu_pos/presentation/orders/pending_uploads_page.dart';
 import 'package:flu_pos/domain/catalog_navigation.dart';
 import 'package:flu_pos/application/register.dart';
+import 'package:flu_pos/application/ticket_history.dart';
 import 'package:flu_pos/presentation/connection/connection_page.dart';
 import 'package:flu_pos/presentation/catalog/scanner_page.dart';
 import 'package:flu_pos/presentation/catalog/product_tile_assets.dart';
@@ -36,9 +39,83 @@ class _SalePageState extends State<SalePage> {
   final searchController = TextEditingController();
   Register get register => widget.register;
   Catalog get catalog => register.catalog!;
+  late TicketHistory _ticketHistory;
+  Timer? _ticketSearchTimer;
+  int _seenTicketRevision = -1;
+  bool _ticketsStarted = false;
+  bool _receiptOpen = false;
+
+  @override
+  void initState() {
+    super.initState();
+    _bindHistory();
+  }
+
+  void _bindHistory() {
+    _ticketHistory = TicketHistory(register.ticketPage)
+      ..addListener(_ticketsChanged);
+    register.addListener(_registerChanged);
+    _seenTicketRevision = -1;
+    _ticketsStarted = false;
+  }
+
+  @override
+  void didUpdateWidget(covariant SalePage oldWidget) {
+    super.didUpdateWidget(oldWidget);
+    if (!identical(oldWidget.register, register)) {
+      oldWidget.register.removeListener(_registerChanged);
+      _ticketHistory.removeListener(_ticketsChanged);
+      _ticketHistory.dispose();
+      _ticketSearchTimer?.cancel();
+      _bindHistory();
+      WidgetsBinding.instance.addPostFrameCallback((_) {
+        if (mounted && tab == 2) _loadTickets();
+      });
+    }
+  }
+
+  void _ticketsChanged() {
+    if (mounted) setState(() {});
+  }
+
+  void _registerChanged() {
+    if (mounted &&
+        tab == 2 &&
+        !_receiptOpen &&
+        !register.busy &&
+        !register.saving) {
+      _loadTickets();
+    }
+  }
+
+  void _loadTickets({bool force = false}) {
+    if (_receiptOpen ||
+        (!force &&
+            _ticketsStarted &&
+            _seenTicketRevision == register.ticketRevision &&
+            _ticketHistory.query == ticketSearch &&
+            _ticketHistory.reconcile == showReconciliation)) {
+      return;
+    }
+    _ticketsStarted = true;
+    _seenTicketRevision = register.ticketRevision;
+    unawaited(
+      _ticketHistory.reset(query: ticketSearch, reconcile: showReconciliation),
+    );
+  }
+
+  void _selectTab(int value) {
+    if (value != 2) _ticketSearchTimer?.cancel();
+    setState(() => tab = value);
+    if (value == 2) _loadTickets();
+  }
 
   @override
   void dispose() {
+    _ticketSearchTimer?.cancel();
+    register.removeListener(_registerChanged);
+    _ticketHistory.removeListener(_ticketsChanged);
+    _ticketHistory.dispose();
     searchController.dispose();
     super.dispose();
   }
@@ -74,7 +151,8 @@ class _SalePageState extends State<SalePage> {
     bool confirmation = false,
     bool cashPayment = false,
   }) {
-    Navigator.of(context).push(
+    _receiptOpen = true;
+    final receipt = Navigator.of(context).push(
       MaterialPageRoute<void>(
         builder: (_) => ReceiptPage(
           catalog: catalog,
@@ -89,6 +167,11 @@ class _SalePageState extends State<SalePage> {
         ),
       ),
     );
+    receipt.whenComplete(() {
+      if (!mounted) return;
+      _receiptOpen = false;
+      if (tab == 2) _loadTickets();
+    });
   }
 
   Future<void> removeLine(PosRecord product, {QuickSaleLine? quickItem}) async {
@@ -607,11 +690,15 @@ class _SalePageState extends State<SalePage> {
           if (register.reconciliationOrders.isNotEmpty)
             warning(
               'Hay ventas por conciliar. Toca aquí para revisarlas.',
-              onTap: () => setState(() {
-                ticketSearch = '';
-                showReconciliation = true;
-                tab = 2;
-              }),
+              onTap: () {
+                _ticketSearchTimer?.cancel();
+                setState(() {
+                  ticketSearch = '';
+                  showReconciliation = true;
+                  tab = 2;
+                });
+                _loadTickets(force: true);
+              },
             ),
           if (register.hasUnsentClosedSessionRefunds)
             warning(Register.localOnlyWarning),
@@ -639,7 +726,7 @@ class _SalePageState extends State<SalePage> {
       ),
       bottomNavigationBar: NavigationBar(
         selectedIndex: tabs.indexOf(tab),
-        onDestinationSelected: (index) => setState(() => tab = tabs[index]),
+        onDestinationSelected: (index) => _selectTab(tabs[index]),
         destinations: [for (final index in tabs) destinations[index]],
       ),
     );
@@ -1517,17 +1604,7 @@ class _SalePageState extends State<SalePage> {
 
   Widget orders() {
     final query = ticketSearch.trim().toLowerCase();
-    final matching = register.history.where((row) {
-      if (showReconciliation && !needsReconciliation(row)) return false;
-      if (query.isEmpty) return true;
-      final order = row['order'] as PosRecord;
-      return [
-        order['receipt_local_code'],
-        order['pos_reference'],
-        row['remote'],
-        row['uuid'],
-      ].whereType<String>().any((code) => code.toLowerCase().contains(query));
-    }).toList();
+    final matching = _ticketHistory.rows;
     return Column(
       children: [
         Padding(
@@ -1535,7 +1612,13 @@ class _SalePageState extends State<SalePage> {
           child: TextFormField(
             key: ValueKey(showReconciliation),
             initialValue: ticketSearch,
-            onChanged: (value) => setState(() => ticketSearch = value),
+            onChanged: (value) {
+              setState(() => ticketSearch = value);
+              _ticketSearchTimer?.cancel();
+              _ticketSearchTimer = Timer(const Duration(milliseconds: 250), () {
+                if (mounted) _loadTickets(force: true);
+              });
+            },
             decoration: InputDecoration(
               labelText: context.tr('Buscar por número de ticket'),
               prefixIcon: const Icon(Icons.search),
@@ -1546,7 +1629,11 @@ class _SalePageState extends State<SalePage> {
           FilterChip(
             label: Text(context.tr('Por conciliar')),
             selected: showReconciliation,
-            onSelected: (value) => setState(() => showReconciliation = value),
+            onSelected: (value) {
+              _ticketSearchTimer?.cancel();
+              setState(() => showReconciliation = value);
+              _loadTickets(force: true);
+            },
           ),
         Padding(
           padding: const EdgeInsets.fromLTRB(16, 8, 16, 8),
@@ -1590,7 +1677,11 @@ class _SalePageState extends State<SalePage> {
           ),
         ),
         Expanded(
-          child: matching.isEmpty
+          child:
+              matching.isEmpty &&
+                  (_ticketHistory.loading || _ticketHistory.error != null)
+              ? Center(child: _ticketFooter())
+              : matching.isEmpty
               ? Center(
                   child: Text(
                     context.tr(
@@ -1602,122 +1693,164 @@ class _SalePageState extends State<SalePage> {
                     ),
                   ),
                 )
-              : ListView.separated(
-                  padding: const EdgeInsets.symmetric(horizontal: 16),
-                  itemCount: matching.length,
-                  separatorBuilder: (_, _) => const SizedBox(height: 8),
-                  itemBuilder: (context, index) {
-                    final row = matching[index];
-                    final order = row['order'] as PosRecord;
-                    final remoteCode = order['pos_reference'] is String
-                        ? order['pos_reference'] as String
-                        : row['remote'] as String?;
-                    final localCode = order['receipt_local_code'] as String;
-                    final reconcile = needsReconciliation(row);
-                    final state = row['remote'] != null
-                        ? 'Sincronizado'
-                        : reconcile
-                        ? 'Por conciliar'
-                        : row['blocked'] == reconciliationDiscarded ||
-                              row['blocked'] == 2
-                        ? 'Sin sincronizar · Solo local'
-                        : row['blocked'] == 1
-                        ? 'Revisar'
-                        : 'Pendiente';
-                    final date = DateTime.parse('${row['date']}Z').toLocal();
-                    return Card(
-                      child: ExpansionTile(
-                        leading: Icon(
-                          row['remote'] == null
-                              ? Icons.schedule
-                              : Icons.check_circle_outline,
-                        ),
-                        title: Text(remoteCode ?? localCode),
-                        subtitle: Text(
-                          '${context.tr(state)} · ${MaterialLocalizations.of(context).formatShortDate(date)} '
-                          '${MaterialLocalizations.of(context).formatTimeOfDay(TimeOfDay.fromDateTime(date))}'
-                          '${remoteCode != null ? '\n$localCode' : ''}',
-                        ),
-                        children: [
-                          if (reconcile) ...[
-                            TextButton.icon(
-                              onPressed: register.busy || register.sessionClosed
-                                  ? null
-                                  : () => reconcileTicket(row, send: true),
-                              icon: const Icon(Icons.move_to_inbox_outlined),
-                              label: Text(
-                                context.tr('Agregar a la caja actual'),
-                              ),
-                            ),
-                            TextButton.icon(
-                              onPressed: register.busy
-                                  ? null
-                                  : () => reconcileTicket(row, send: false),
-                              icon: const Icon(Icons.block_outlined),
-                              label: Text(
-                                context.tr('Descartar sincronización'),
-                              ),
-                            ),
-                          ],
-                          TextButton.icon(
-                            onPressed: () => showReceipt(
-                              order,
-                              reference: row['remote'] as String?,
-                            ),
-                            icon: const Icon(Icons.receipt_long_outlined),
-                            label: Text(context.tr('Ver e imprimir recibo')),
+              : NotificationListener<ScrollNotification>(
+                  onNotification: (event) {
+                    if (event is ScrollUpdateNotification &&
+                        (event.scrollDelta ?? 0) > 0 &&
+                        event.depth == 0 &&
+                        event.metrics.extentAfter < 400 &&
+                        _ticketHistory.error == null) {
+                      unawaited(_ticketHistory.loadMore());
+                    }
+                    return false;
+                  },
+                  child: ListView.separated(
+                    key: ValueKey(
+                      '${_ticketHistory.query}:${_ticketHistory.reconcile}',
+                    ),
+                    padding: const EdgeInsets.symmetric(horizontal: 16),
+                    itemCount:
+                        matching.length +
+                        (_ticketHistory.hasMore || _ticketHistory.error != null
+                            ? 1
+                            : 0),
+                    separatorBuilder: (_, _) => const SizedBox(height: 8),
+                    itemBuilder: (context, index) {
+                      if (index == matching.length) return _ticketFooter();
+                      final row = matching[index];
+                      final order = row['order'] as PosRecord;
+                      final remoteCode = order['pos_reference'] is String
+                          ? order['pos_reference'] as String
+                          : row['remote'] as String?;
+                      final localCode = order['receipt_local_code'] as String;
+                      final reconcile = needsReconciliation(row);
+                      final state = row['remote'] != null
+                          ? 'Sincronizado'
+                          : reconcile
+                          ? 'Por conciliar'
+                          : row['blocked'] == reconciliationDiscarded ||
+                                row['blocked'] == 2
+                          ? 'Sin sincronizar · Solo local'
+                          : row['blocked'] == 1
+                          ? 'Revisar'
+                          : 'Pendiente';
+                      final date = DateTime.parse('${row['date']}Z').toLocal();
+                      return Card(
+                        child: ExpansionTile(
+                          leading: Icon(
+                            row['remote'] == null
+                                ? Icons.schedule
+                                : Icons.check_circle_outline,
                           ),
-                          if (!reconcile &&
-                              row['blocked'] != reconciliationDiscarded &&
-                              row['blocked'] != 2 &&
-                              number(order['amount_paid']) > 0)
-                            TextButton.icon(
-                              onPressed: () => Navigator.of(context).push(
-                                MaterialPageRoute<void>(
-                                  builder: (_) => OrderHistoryPage(
-                                    register: register,
-                                    localOrder: order,
-                                  ),
+                          title: Text(remoteCode ?? localCode),
+                          subtitle: Text(
+                            '${context.tr(state)} · ${MaterialLocalizations.of(context).formatShortDate(date)} '
+                            '${MaterialLocalizations.of(context).formatTimeOfDay(TimeOfDay.fromDateTime(date))}'
+                            '${remoteCode != null ? '\n$localCode' : ''}',
+                          ),
+                          children: [
+                            if (reconcile) ...[
+                              TextButton.icon(
+                                onPressed:
+                                    register.busy || register.sessionClosed
+                                    ? null
+                                    : () => reconcileTicket(row, send: true),
+                                icon: const Icon(Icons.move_to_inbox_outlined),
+                                label: Text(
+                                  context.tr('Agregar a la caja actual'),
                                 ),
                               ),
-                              icon: const Icon(Icons.undo),
-                              label: Text(
-                                context.tr('Consultar o reembolsar en Odoo'),
+                              TextButton.icon(
+                                onPressed: register.busy
+                                    ? null
+                                    : () => reconcileTicket(row, send: false),
+                                icon: const Icon(Icons.block_outlined),
+                                label: Text(
+                                  context.tr('Descartar sincronización'),
+                                ),
                               ),
+                            ],
+                            TextButton.icon(
+                              onPressed: () => showReceipt(
+                                order,
+                                reference: row['remote'] as String?,
+                              ),
+                              icon: const Icon(Icons.receipt_long_outlined),
+                              label: Text(context.tr('Ver e imprimir recibo')),
                             ),
-                          for (final command in order['lines'] as List)
+                            if (!reconcile &&
+                                row['blocked'] != reconciliationDiscarded &&
+                                row['blocked'] != 2 &&
+                                number(order['amount_paid']) > 0)
+                              TextButton.icon(
+                                onPressed: () => Navigator.of(context).push(
+                                  MaterialPageRoute<void>(
+                                    builder: (_) => OrderHistoryPage(
+                                      register: register,
+                                      localOrder: order,
+                                    ),
+                                  ),
+                                ),
+                                icon: const Icon(Icons.undo),
+                                label: Text(
+                                  context.tr('Consultar o reembolsar en Odoo'),
+                                ),
+                              ),
+                            for (final command in order['lines'] as List)
+                              ListTile(
+                                dense: true,
+                                title: Text(
+                                  '${command[2]['qty']} × ${command[2]['full_product_name']}',
+                                ),
+                              ),
                             ListTile(
                               dense: true,
                               title: Text(
-                                '${command[2]['qty']} × ${command[2]['full_product_name']}',
-                              ),
-                            ),
-                          ListTile(
-                            dense: true,
-                            title: Text(
-                              context
-                                  .tr('Cobrado {amount}')
-                                  .replaceFirst(
-                                    '{amount}',
-                                    register.money(
-                                      number(order['amount_paid']),
+                                context
+                                    .tr('Cobrado {amount}')
+                                    .replaceFirst(
+                                      '{amount}',
+                                      register.money(
+                                        number(order['amount_paid']),
+                                      ),
                                     ),
-                                  ),
-                            ),
-                            subtitle: Text(
-                              context.tr(
-                                row['error'] as String? ??
-                                    row['uuid'] as String,
+                              ),
+                              subtitle: Text(
+                                context.tr(
+                                  row['error'] as String? ??
+                                      row['uuid'] as String,
+                                ),
                               ),
                             ),
-                          ),
-                        ],
-                      ),
-                    );
-                  },
+                          ],
+                        ),
+                      );
+                    },
+                  ),
                 ),
         ),
       ],
     );
   }
+
+  Widget _ticketFooter() => Padding(
+    padding: const EdgeInsets.all(16),
+    child: _ticketHistory.loading
+        ? const Center(child: CircularProgressIndicator())
+        : Column(
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              if (_ticketHistory.error != null)
+                Text(context.tr('No se pudieron cargar los tickets.')),
+              TextButton(
+                onPressed: () => unawaited(_ticketHistory.loadMore()),
+                child: Text(
+                  context.tr(
+                    _ticketHistory.error == null ? 'Cargar más' : 'Reintentar',
+                  ),
+                ),
+              ),
+            ],
+          ),
+  );
 }

@@ -1,5 +1,6 @@
 import 'dart:async';
 import 'dart:convert';
+import 'dart:developer';
 import 'dart:io';
 
 import 'package:flutter/foundation.dart';
@@ -13,10 +14,29 @@ import 'package:flu_pos/data/odoo_credentials.dart';
 import 'package:flu_pos/data/register_database.dart';
 import 'package:flu_pos/data/catalog_cache.dart';
 import 'package:flu_pos/data/database_retry.dart';
+import 'package:flu_pos/data/saved_sale_order.dart';
 import 'package:flu_pos/domain/pos.dart';
 import 'package:flu_pos/domain/sale_reconciliation.dart';
 
 class Register extends ChangeNotifier {
+  Register({this.onStartupStage});
+
+  /// Optional diagnostics, without credentials, customer data, or sale contents.
+  final void Function(String stage, Duration elapsed)? onStartupStage;
+
+  Future<T> _startupStep<T>(String name, Future<T> Function() operation) async {
+    if (kReleaseMode && onStartupStage == null) return operation();
+    final task = TimelineTask()..start('FluPos startup: $name');
+    final watch = Stopwatch()..start();
+    try {
+      return await operation();
+    } finally {
+      watch.stop();
+      task.finish();
+      onStartupStage?.call(name, watch.elapsed);
+    }
+  }
+
   static const _credentials = OdooCredentials();
   late final Database _db;
   int _catalogListener = 0;
@@ -194,9 +214,10 @@ class Register extends ChangeNotifier {
       await _odoo?.canCreateOrders(catalog!.company) ?? false;
 
   Future<void> open() async {
-    _db = await openRegisterDatabase();
-    final settings = (await retryDatabaseBusy(
-      () => _db.query('settings'),
+    _db = await _startupStep('database', openRegisterDatabase);
+    final settings = (await _startupStep(
+      'settings',
+      () => retryDatabaseBusy(() => _db.query('settings')),
     )).singleOrNull;
     themeMode =
         ThemeMode.values
@@ -219,32 +240,69 @@ class Register extends ChangeNotifier {
     language = settings?['language'] as String? ?? 'es';
     _quickProducts =
         jsonDecode(settings?['quick_products'] as String? ?? '{}') as PosRecord;
-    final saved = await loadCachedRegister(_db);
+    final saved = await _startupStep(
+      'catalog_read',
+      () => loadCachedRegister(_db),
+    );
     if (saved != null) {
       profile = jsonDecode(saved['profile'] as String) as PosRecord;
-      catalog = Catalog(jsonDecode(saved['catalog'] as String) as PosRecord);
-      catalog!.data['hide_cop_decimals'] = hideCopDecimals;
-      String? key;
-      var hasSavedLogin = false;
-      try {
-        key = await _credentials.readKey(profile!);
-        hasSavedLogin = await _credentials.hasLogin(profile!);
-      } on PlatformException {
-        // A missing or inaccessible key is handled on the sign-in screen.
-      }
-      if ((key != null && key.isNotEmpty) || hasSavedLogin) {
-        _adoptOdoo(
-          Odoo(profile!['url'] as String, profile!['db'] as String, key ?? ''),
-        );
-      } else {
-        _requiresSignIn = true;
-      }
     }
-    await retryDatabaseBusy(_loadHistory);
-    await retryDatabaseBusy(_loadActiveOrders);
-    await checkAuthentication();
+    // The UI still waits for both branches: an invalid login cannot reach POS.
+    // Network/Keystore waits can overlap the independent local restoration.
+    await Future.wait<void>([
+      if (saved != null) _restoreAccess(),
+      () async {
+        if (saved != null) {
+          catalog = await _startupStep('catalog_decode', () async {
+            final json = saved['catalog'] as String;
+            final data = json.length < 256 * 1024
+                ? _decodeCatalog(json)
+                : await compute(
+                    _decodeCatalog,
+                    json,
+                    debugLabel: 'FluPos catalog',
+                  );
+            return Catalog(data);
+          });
+          catalog!.data['hide_cop_decimals'] = hideCopDecimals;
+        }
+        await Future.wait<void>([
+          _startupStep('history', () => retryDatabaseBusy(_loadHistory)),
+          _startupStep(
+            'active_orders',
+            () => retryDatabaseBusy(_loadActiveOrders),
+          ),
+        ]);
+      }(),
+    ]);
     unawaited(sync());
     _startCatalogListener();
+  }
+
+  static PosRecord _decodeCatalog(String json) => jsonDecode(json) as PosRecord;
+
+  Future<void> _restoreAccess() async {
+    String? key;
+    var hasSavedLogin = false;
+    try {
+      key = await _startupStep('key', () => _credentials.readKey(profile!));
+      if (key == null || key.isEmpty) {
+        hasSavedLogin = await _startupStep(
+          'saved_login',
+          () => _credentials.hasLogin(profile!),
+        );
+      }
+    } on PlatformException {
+      // A missing or inaccessible key is handled on the sign-in screen.
+    }
+    if ((key != null && key.isNotEmpty) || hasSavedLogin) {
+      _adoptOdoo(
+        Odoo(profile!['url'] as String, profile!['db'] as String, key ?? ''),
+      );
+    } else {
+      _requiresSignIn = true;
+    }
+    await _startupStep('authentication', checkAuthentication);
   }
 
   void _adoptOdoo(Odoo odoo) {
@@ -787,11 +845,11 @@ class Register extends ChangeNotifier {
           whereArgs: [_scope, config],
           orderBy: 'date DESC, rowid DESC',
         )).map((row) {
-          final order = jsonDecode(row['payload'] as String) as PosRecord;
-          order['receipt_local_code'] ??= localTicketCode(
-            row['date'] as String,
-            row['config'] as int,
-            row['ticket_sequence']!,
+          final order = SavedSaleOrder(
+            row['payload'] as String,
+            date: row['date'] as String?,
+            config: row['config'] as int?,
+            sequence: row['ticket_sequence'],
           );
           return {...row, 'order': order};
         }).toList();

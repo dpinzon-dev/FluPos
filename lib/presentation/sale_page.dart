@@ -1519,6 +1519,7 @@ class _SalePageState extends State<SalePage> {
     final query = ticketSearch.trim().toLowerCase();
     final matching = register.history.where((row) {
       if (showReconciliation && !needsReconciliation(row)) return false;
+      if (query.isEmpty) return true;
       final order = row['order'] as PosRecord;
       return [
         order['receipt_local_code'],

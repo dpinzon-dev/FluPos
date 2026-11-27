@@ -12,9 +12,9 @@ bool soldWithoutSession(PosRecord order) =>
 
 bool needsReconciliation(PosRecord row) =>
     row['remote'] == null &&
+    (row['blocked'] == reconciliationPending || row['blocked'] == 2) &&
     row['order'] is PosRecord &&
-    (row['order'] as PosRecord)['flu_refund_of'] == null &&
-    (row['blocked'] == reconciliationPending || row['blocked'] == 2);
+    (row['order'] as PosRecord)['flu_refund_of'] == null;
 
 bool reconciliationExpired(PosRecord order, DateTime now) {
   if (!soldWithoutSession(order)) return false;

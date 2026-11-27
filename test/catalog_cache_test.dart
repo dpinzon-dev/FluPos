@@ -1,7 +1,52 @@
 import 'dart:convert';
+import 'dart:io';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:flu_pos/data/catalog_cache.dart';
+import 'package:sqflite/sqflite.dart';
 import 'support/native_sqlite.dart';
+
+/// Commit an update after the first page, before the reader gets the next one.
+class _ConcurrentCache implements DatabaseExecutor {
+  _ConcurrentCache(this.db, this.change);
+  final NativeSqlite db;
+  final Future<void> Function() change;
+  bool changed = false;
+
+  @override
+  Future<List<Map<String, Object?>>> query(
+    String table, {
+    bool? distinct,
+    List<String>? columns,
+    String? where,
+    List<Object?>? whereArgs,
+    String? groupBy,
+    String? having,
+    String? orderBy,
+    int? limit,
+    int? offset,
+  }) async {
+    final result = await db.query(
+      table,
+      distinct: distinct,
+      columns: columns,
+      where: where,
+      whereArgs: whereArgs,
+      groupBy: groupBy,
+      having: having,
+      orderBy: orderBy,
+      limit: limit,
+      offset: offset,
+    );
+    if (table == 'catalog_chunks' && !changed) {
+      changed = true;
+      await change();
+    }
+    return result;
+  }
+
+  @override
+  dynamic noSuchMethod(Invocation invocation) => super.noSuchMethod(invocation);
+}
 
 void main() {
   late NativeSqlite db;
@@ -41,6 +86,74 @@ void main() {
     });
   });
   tearDown(() => db.close());
+
+  test(
+    'lee sin solicitar bloqueo de escritura mientras otra conexión escribe',
+    () async {
+      final directory = await Directory.systemTemp.createTemp('flupos-lock-');
+      final writer = NativeSqlite(databasePath: '${directory.path}/test.db');
+      final reader = NativeSqlite(databasePath: '${directory.path}/test.db');
+      try {
+        await writer.execute(
+          'CREATE TABLE register (id INTEGER PRIMARY KEY, profile TEXT, catalog TEXT)',
+        );
+        await createCatalogChunks(writer);
+        await writer.transaction(
+          (db) => writeCachedRegister(db, profile, large),
+        );
+        await writer.execute('BEGIN IMMEDIATE');
+        try {
+          await expectLater(
+            reader.execute('BEGIN IMMEDIATE'),
+            throwsStateError,
+          );
+          final recovered = await loadCachedRegister(reader);
+          expect(recovered!['catalog'], large);
+        } finally {
+          await writer.execute('ROLLBACK');
+        }
+      } finally {
+        reader.close();
+        writer.close();
+        await directory.delete(recursive: true);
+      }
+    },
+  );
+
+  test(
+    'descarta bloques mezclados si el catálogo cambia durante la lectura',
+    () async {
+      await db.transaction(migrateCatalogChunks);
+      final fresh = large.replaceAll('xxxxx', 'yyyyy');
+      final concurrent = _ConcurrentCache(
+        db,
+        () => db.transaction((db) => writeCachedRegister(db, profile, fresh)),
+      );
+      final saved = await loadCachedRegister(concurrent);
+      expect(saved!['catalog'], fresh);
+    },
+  );
+
+  test('respeta un cierre de sesión durante la lectura del catálogo', () async {
+    await db.transaction(migrateCatalogChunks);
+    final concurrent = _ConcurrentCache(
+      db,
+      () => db.transaction((db) async {
+        await db.delete('register');
+        await db.delete('catalog_chunks');
+      }),
+    );
+    expect(await loadCachedRegister(concurrent), isNull);
+  });
+
+  test(
+    'no oculta un catálogo incompleto cuando no hubo actualización',
+    () async {
+      await db.transaction(migrateCatalogChunks);
+      await db.delete('catalog_chunks', where: 'part = ?', whereArgs: [2]);
+      await expectLater(loadCachedRegister(db), throwsFormatException);
+    },
+  );
 
   test(
     'recupera más de 6 MB sin filas sobredimensionadas ni pérdida de ventas',

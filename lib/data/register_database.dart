@@ -2,11 +2,17 @@ import 'dart:convert';
 import 'package:sqflite/sqflite.dart';
 import 'package:flu_pos/domain/pos.dart';
 import 'package:flu_pos/data/catalog_cache.dart';
+import 'package:flu_pos/data/database_retry.dart';
 
 String registerScope(PosRecord profile) =>
     jsonEncode([profile['url'], profile['db'], profile['uid']]);
 
-Future<Database> openRegisterDatabase({bool singleInstance = true}) async {
+Future<Database> openRegisterDatabase({bool singleInstance = true}) =>
+    retryDatabaseBusy(
+      () => _openRegisterDatabase(singleInstance: singleInstance),
+    );
+
+Future<Database> _openRegisterDatabase({required bool singleInstance}) async {
   return openDatabase(
     '${await getDatabasesPath()}/flupos.db',
     singleInstance: singleInstance,

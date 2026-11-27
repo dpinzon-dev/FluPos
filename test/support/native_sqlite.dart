@@ -7,8 +7,8 @@ import 'package:sqflite/sqflite.dart';
 
 /// Native SQLite, with an Android-sized row limit for recovery tests.
 class NativeSqlite implements DatabaseExecutor {
-  NativeSqlite() {
-    final path = ':memory:'.toNativeUtf8();
+  NativeSqlite({String databasePath = ':memory:'}) {
+    final path = databasePath.toNativeUtf8();
     final output = calloc<Pointer<Void>>();
     try {
       if (_open(path, output) != 0) throw StateError('SQLite open failed');

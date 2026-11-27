@@ -12,6 +12,7 @@ import 'package:flu_pos/data/odoo.dart';
 import 'package:flu_pos/data/odoo_credentials.dart';
 import 'package:flu_pos/data/register_database.dart';
 import 'package:flu_pos/data/catalog_cache.dart';
+import 'package:flu_pos/data/database_retry.dart';
 import 'package:flu_pos/domain/pos.dart';
 import 'package:flu_pos/domain/sale_reconciliation.dart';
 
@@ -194,7 +195,9 @@ class Register extends ChangeNotifier {
 
   Future<void> open() async {
     _db = await openRegisterDatabase();
-    final settings = (await _db.query('settings')).singleOrNull;
+    final settings = (await retryDatabaseBusy(
+      () => _db.query('settings'),
+    )).singleOrNull;
     themeMode =
         ThemeMode.values
             .where((mode) => mode.name == settings?['theme'])
@@ -216,7 +219,7 @@ class Register extends ChangeNotifier {
     language = settings?['language'] as String? ?? 'es';
     _quickProducts =
         jsonDecode(settings?['quick_products'] as String? ?? '{}') as PosRecord;
-    final saved = await _db.transaction(readCachedRegister);
+    final saved = await loadCachedRegister(_db);
     if (saved != null) {
       profile = jsonDecode(saved['profile'] as String) as PosRecord;
       catalog = Catalog(jsonDecode(saved['catalog'] as String) as PosRecord);
@@ -237,8 +240,8 @@ class Register extends ChangeNotifier {
         _requiresSignIn = true;
       }
     }
-    await _loadHistory();
-    await _loadActiveOrders();
+    await retryDatabaseBusy(_loadHistory);
+    await retryDatabaseBusy(_loadActiveOrders);
     await checkAuthentication();
     unawaited(sync());
     _startCatalogListener();

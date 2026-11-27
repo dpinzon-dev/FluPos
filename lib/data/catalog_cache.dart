@@ -2,6 +2,7 @@ import 'dart:convert';
 import 'dart:typed_data';
 
 import 'package:flu_pos/domain/pos.dart';
+import 'package:flu_pos/data/database_retry.dart';
 import 'package:sqflite/sqflite.dart';
 import 'package:uuid/uuid.dart';
 
@@ -44,12 +45,49 @@ Future<void> migrateCatalogChunks(DatabaseExecutor db) async {
   }
 }
 
+Future<Map<String, Object?>?> _registerMetadata(DatabaseExecutor db) async =>
+    (await db.query(
+      'register',
+      columns: ['id', 'profile', 'catalog'],
+    )).singleOrNull;
+
 /// The caller supplies a transaction to keep metadata and chunks consistent.
-Future<PosRecord?> readCachedRegister(DatabaseExecutor db) async {
-  final saved = (await db.query(
-    'register',
-    columns: ['id', 'profile', 'catalog'],
-  )).singleOrNull;
+Future<PosRecord?> readCachedRegister(DatabaseExecutor db) async =>
+    _readCatalog(db, await _registerMetadata(db));
+
+/// Read without BEGIN IMMEDIATE: readers must not compete for the writer lock.
+/// Each committed cache has a unique manifest; checking it again rejects mixed
+/// chunks from a concurrent refresh, logout, or change of account/register.
+Future<PosRecord?> loadCachedRegister(
+  DatabaseExecutor db,
+) => retryDatabaseBusy(() async {
+  for (var attempt = 0; attempt < 10; attempt++) {
+    final before = await _registerMetadata(db);
+    PosRecord? saved;
+    FormatException? failure;
+    try {
+      saved = await _readCatalog(db, before);
+    } on FormatException catch (error) {
+      failure = error;
+    }
+    final after = await _registerMetadata(db);
+    if (before?['id'] == after?['id'] &&
+        before?['profile'] == after?['profile'] &&
+        before?['catalog'] == after?['catalog']) {
+      if (failure != null) throw failure;
+      return saved;
+    }
+    await Future<void>.delayed(const Duration(milliseconds: 50));
+  }
+  throw const FormatException(
+    'El catálogo sigue actualizándose. Vuelve a intentar abrir la aplicación.',
+  );
+});
+
+Future<PosRecord?> _readCatalog(
+  DatabaseExecutor db,
+  Map<String, Object?>? saved,
+) async {
   if (saved == null) return null;
   final marker = saved['catalog'] as String;
   final metadata = jsonDecode(marker);

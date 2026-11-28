@@ -12,6 +12,7 @@ const _translations = {
   'en': {
     'Versión': 'Version',
     'Versión no disponible': 'Version unavailable',
+    'Coincidencias aproximadas. Verifica el producto antes de agregarlo.': 'Approximate matches. Check the product before adding it.',
     'Cargar más': 'Load more',
     'Reintentar': 'Retry',
     'No se pudieron cargar los tickets.': 'Could not load tickets.',

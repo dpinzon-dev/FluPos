@@ -1,16 +1,23 @@
 import 'dart:convert';
 import 'package:flutter/material.dart';
 import 'package:flu_pos/presentation/app_language.dart';
+import 'package:flu_pos/data/catalog_images.dart';
+import 'cached_product_image.dart';
 
 Widget productImage(Object? image, {bool showPlaceholder = true}) {
   final placeholder = showPlaceholder
       ? const Center(child: Icon(Icons.inventory_2_outlined, size: 28))
       : const SizedBox.shrink();
+  final key = catalogImageKey(image);
+  if (key != null) {
+    return CachedProductImage(imageKey: key, placeholder: placeholder);
+  }
   if (image is! String || image.isEmpty) return placeholder;
   try {
     return Image.memory(
       base64Decode(image),
       fit: BoxFit.cover,
+      cacheWidth: 256,
       errorBuilder: (_, _, _) => placeholder,
     );
   } on FormatException {

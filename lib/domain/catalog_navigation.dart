@@ -1,4 +1,5 @@
 import 'pos.dart';
+import 'product_search.dart';
 
 class CatalogNavigation {
   CatalogNavigation(List<PosRecord> categories, List<int> allowed)
@@ -41,27 +42,16 @@ class CatalogNavigation {
     Catalog catalog, {
     int? category,
     String search = '',
+    ProductSearchResult? result,
   }) {
     final query = search.trim().toLowerCase();
-    final matching = catalog.products
-        .where(
-          (product) =>
-              includes(product, category) &&
-              [
-                product['name'],
-                product['display_name'],
-                product['default_code'],
-                product['barcode'],
-              ].whereType<String>().any(
-                (value) => value.toLowerCase().contains(query),
-              ),
-        )
-        .toList();
-    matching.sort(
-      query.isEmpty
-          ? comparePosProducts
-          : (a, b) => comparePosSearchResults(a, b, query),
-    );
+    final matching = query.isEmpty
+        ? (catalog.products.where((p) => includes(p, category)).toList()
+            ..sort(comparePosProducts))
+        : (result ??
+                  searchProducts(catalog, category: category, search: search))
+              .products;
+    if (query.isNotEmpty) return matching.isEmpty ? [] : [matching];
     if (catalog.data['group_products_by_category'] != true) {
       return matching.isEmpty ? [] : [matching];
     }
@@ -101,6 +91,14 @@ class CatalogNavigation {
       if (category == null) ?grouped[0],
     ];
   }
+
+  ProductSearchResult searchProducts(
+    Catalog catalog, {
+    int? category,
+    String search = '',
+  }) => ProductSearchIndex.forCatalog(
+    catalog,
+  ).search(search, accepts: (p) => includes(p, category));
 }
 
 int comparePosSearchResults(PosRecord a, PosRecord b, String query) {

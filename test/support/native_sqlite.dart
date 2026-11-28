@@ -157,10 +157,17 @@ class NativeSqlite implements DatabaseExecutor {
   late Pointer<Void> _db;
   int largestRow = 0;
   int? failChunkAfter;
+  int? failImageAfter;
+  int _imageWrites = 0;
   int _chunkWrites = 0;
   void close() => _close(_db);
 
   List<Map<String, Object?>> _run(String sql, List<Object?>? arguments) {
+    if (sql.startsWith('INSERT INTO catalog_image_chunks') &&
+        failImageAfter != null &&
+        _imageWrites++ >= failImageAfter!) {
+      throw StateError('Simulated interrupted image write');
+    }
     if (sql.startsWith('INSERT INTO catalog_chunks') &&
         failChunkAfter != null &&
         _chunkWrites++ >= failChunkAfter!) {
@@ -342,6 +349,11 @@ class _NativeBatch implements Batch {
   _NativeBatch(this.db);
   final NativeSqlite db;
   final operations = <Future<int> Function()>[];
+  @override
+  void delete(String table, {String? where, List<Object?>? whereArgs}) {
+    operations.add(() => db.delete(table, where: where, whereArgs: whereArgs));
+  }
+
   @override
   void insert(
     String table,

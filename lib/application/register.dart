@@ -13,6 +13,8 @@ import 'package:flu_pos/data/odoo.dart';
 import 'package:flu_pos/data/odoo_credentials.dart';
 import 'package:flu_pos/data/register_database.dart';
 import 'package:flu_pos/data/catalog_cache.dart';
+import 'package:flu_pos/data/catalog_images.dart';
+import 'package:flu_pos/data/catalog_image_loader.dart';
 import 'package:flu_pos/data/database_retry.dart';
 import 'package:flu_pos/data/local_tickets.dart';
 import 'package:flu_pos/domain/pos.dart';
@@ -39,6 +41,7 @@ class Register extends ChangeNotifier {
 
   static const _credentials = OdooCredentials();
   late final Database _db;
+  CatalogImageLoader? catalogImages;
   int _catalogListener = 0;
   Catalog? catalog;
   PosRecord? profile;
@@ -221,6 +224,7 @@ class Register extends ChangeNotifier {
 
   Future<void> open() async {
     _db = await _startupStep('database', openRegisterDatabase);
+    catalogImages = CatalogImageLoader(_db);
     _tickets = LocalTickets(_db);
     final settings = (await _startupStep(
       'settings',
@@ -733,11 +737,15 @@ class Register extends ChangeNotifier {
 
   Future<void> _cache(PosRecord next, Catalog fresh) async {
     fresh.data['hide_cop_decimals'] = hideCopDecimals;
-    await _db.transaction(
-      (db) => writeCachedRegister(db, jsonEncode(next), jsonEncode(fresh.data)),
+    final prepared = await prepareCatalogImages(jsonEncode(fresh.data));
+    final light = await _db.transaction(
+      (db) => writeCachedRegister(db, jsonEncode(next), '', prepared: prepared),
     );
+    if (profile == null || registerScope(profile!) != registerScope(next)) {
+      catalogImages?.clear();
+    }
     profile = next;
-    catalog = fresh;
+    catalog = Catalog(light);
   }
 
   Future<void> signOut() async {
@@ -757,6 +765,8 @@ class Register extends ChangeNotifier {
           whereArgs: [1],
         );
         await db.delete('register', where: 'id = ?', whereArgs: [1]);
+        await db.delete('catalog_image_chunks');
+        await db.delete('catalog_image_meta');
       });
       try {
         await _forgetInvalidKey;
@@ -769,6 +779,7 @@ class Register extends ChangeNotifier {
         _requiresSignIn = false;
         profile = null;
         catalog = null;
+        catalogImages?.clear();
         connected = false;
         status = null;
         history = [];
@@ -1851,6 +1862,7 @@ class Register extends ChangeNotifier {
 
   @override
   void dispose() {
+    catalogImages?.clear();
     _catalogListener++;
     _odoo?.onSignInRequired = null;
     _odoo?.close();

@@ -3,6 +3,7 @@ import 'dart:typed_data';
 
 import 'package:flu_pos/domain/pos.dart';
 import 'package:flu_pos/data/database_retry.dart';
+import 'package:flu_pos/data/catalog_images.dart';
 import 'package:sqflite/sqflite.dart';
 import 'package:uuid/uuid.dart';
 
@@ -16,9 +17,23 @@ String _manifest(int bytes) => jsonEncode({
   'revision': const Uuid().v4(),
 });
 
-Future<void> createCatalogChunks(DatabaseExecutor db) => db.execute(
-  'CREATE TABLE catalog_chunks (register_id INTEGER NOT NULL, part INTEGER NOT NULL, payload BLOB NOT NULL, PRIMARY KEY (register_id, part))',
-);
+Future<void> createCatalogChunks(DatabaseExecutor db) async {
+  await db.execute(
+    'CREATE TABLE catalog_chunks (register_id INTEGER NOT NULL, part INTEGER NOT NULL, payload BLOB NOT NULL, PRIMARY KEY (register_id, part))',
+  );
+  await createCatalogImages(db);
+}
+
+Future<void> migrateCatalogImages(DatabaseExecutor db) async {
+  await createCatalogImages(db);
+  final saved = await _readCatalog(db, await _registerMetadata(db));
+  if (saved == null) return;
+  await writeCachedRegister(
+    db,
+    saved['profile'] as String,
+    saved['catalog'] as String,
+  );
+}
 
 /// Runs inside the schema-upgrade transaction. The oversized value stays in SQL.
 Future<void> migrateCatalogChunks(DatabaseExecutor db) async {
@@ -52,21 +67,39 @@ Future<Map<String, Object?>?> _registerMetadata(DatabaseExecutor db) async =>
     )).singleOrNull;
 
 /// The caller supplies a transaction to keep metadata and chunks consistent.
-Future<PosRecord?> readCachedRegister(DatabaseExecutor db) async =>
-    _readCatalog(db, await _registerMetadata(db));
+Future<PosRecord?> readCachedRegister(
+  DatabaseExecutor db, {
+  bool includeImages = true,
+}) async {
+  final saved = await _readCatalog(db, await _registerMetadata(db));
+  if (saved != null && includeImages) {
+    saved['catalog'] = await hydrateCatalogImages(
+      db,
+      saved['catalog'] as String,
+    );
+  }
+  return saved;
+}
 
 /// Read without BEGIN IMMEDIATE: readers must not compete for the writer lock.
 /// Each committed cache has a unique manifest; checking it again rejects mixed
 /// chunks from a concurrent refresh, logout, or change of account/register.
 Future<PosRecord?> loadCachedRegister(
-  DatabaseExecutor db,
-) => retryDatabaseBusy(() async {
+  DatabaseExecutor db, {
+  bool includeImages = false,
+}) => retryDatabaseBusy(() async {
   for (var attempt = 0; attempt < 10; attempt++) {
     final before = await _registerMetadata(db);
     PosRecord? saved;
     FormatException? failure;
     try {
       saved = await _readCatalog(db, before);
+      if (saved != null && includeImages) {
+        saved['catalog'] = await hydrateCatalogImages(
+          db,
+          saved['catalog'] as String,
+        );
+      }
     } on FormatException catch (error) {
       failure = error;
     }
@@ -156,27 +189,33 @@ Future<void> _writeChunks(DatabaseExecutor db, int id, List<int> bytes) async {
   }
 }
 
-Future<void> writeCachedRegister(
+Future<PosRecord> writeCachedRegister(
   DatabaseExecutor db,
   String profile,
-  String catalog,
-) async {
-  final bytes = utf8.encode(catalog);
+  String catalog, {
+  PreparedCatalog? prepared,
+}) async {
+  final ready = prepared ?? await prepareCatalogImages(catalog);
+  final bytes = utf8.encode(jsonEncode(ready.data));
+  await writeCatalogImages(db, ready);
   await db.insert('register', {
     'id': 1,
     'profile': profile,
     'catalog': _manifest(bytes.length),
   }, conflictAlgorithm: ConflictAlgorithm.replace);
   await _writeChunks(db, 1, bytes);
+  return ready.data;
 }
 
 /// Reject a stale background refresh before touching any foreground chunks.
 Future<bool> updateCachedCatalog(
   DatabaseExecutor db,
   PosRecord saved,
-  String catalog,
-) async {
-  final bytes = utf8.encode(catalog);
+  String catalog, {
+  PreparedCatalog? prepared,
+}) async {
+  final ready = prepared ?? await prepareCatalogImages(catalog);
+  final bytes = utf8.encode(jsonEncode(ready.data));
   final changed = await db.update(
     'register',
     {'catalog': _manifest(bytes.length)},
@@ -188,6 +227,7 @@ Future<bool> updateCachedCatalog(
     ],
   );
   if (changed == 0) return false;
+  await writeCatalogImages(db, ready);
   await _writeChunks(db, saved['id'] as int, bytes);
   return true;
 }

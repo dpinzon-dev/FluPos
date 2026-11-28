@@ -11,6 +11,7 @@ import 'package:flu_pos/application/ticket_history.dart';
 import 'package:flu_pos/presentation/connection/connection_page.dart';
 import 'package:flu_pos/presentation/catalog/scanner_page.dart';
 import 'package:flu_pos/presentation/catalog/product_tile_assets.dart';
+import 'package:flu_pos/presentation/catalog/cached_product_image.dart';
 import 'package:flu_pos/presentation/checkout/customer_picker.dart';
 import 'package:flu_pos/presentation/checkout/payment_page.dart';
 import 'package:flu_pos/presentation/checkout/receipt_page.dart';
@@ -604,130 +605,136 @@ class _SalePageState extends State<SalePage> {
         label: context.tr('Pedidos'),
       ),
     ];
-    return Scaffold(
-      appBar: AppBar(
-        title: Column(
-          crossAxisAlignment: CrossAxisAlignment.start,
-          children: [
-            const Text('FluPos', style: TextStyle(fontWeight: FontWeight.bold)),
-            Text(
-              catalog.data['name'] as String,
-              style: Theme.of(context).textTheme.labelMedium,
-            ),
-          ],
-        ),
-        actions: [
-          IconButton(
-            tooltip: context.tr('Órdenes activas'),
-            icon: const Icon(Icons.layers_outlined),
-            onPressed: register.saving ? null : chooseOrder,
-          ),
-          IconButton(
-            tooltip: context.tr('Envíos pendientes'),
-            onPressed: showPendingUploads,
-            color: Theme.of(context).colorScheme.primary,
-            icon: Badge.count(
-              count: register.pending,
-              isLabelVisible: register.pending > 0,
-              child: Icon(
-                register.connected
-                    ? Icons.cloud_done_outlined
-                    : Icons.cloud_off_outlined,
-                semanticLabel: context.tr(
-                  register.connected ? 'Con conexión' : 'Sin conexión',
-                ),
+    return CatalogImageScope(
+      loader: register.catalogImages,
+      child: Scaffold(
+        appBar: AppBar(
+          title: Column(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              const Text(
+                'FluPos',
+                style: TextStyle(fontWeight: FontWeight.bold),
               ),
-            ),
-          ),
-          PopupMenuButton<String>(
-            tooltip: context.tr('Opciones de caja'),
-            onSelected: (action) {
-              if (action == 'refresh') {
-                register.sync(refresh: true);
-              } else if (action == 'settings') {
-                Navigator.of(context).push(
-                  MaterialPageRoute<void>(
-                    builder: (_) => SettingsPage(register: register),
-                  ),
-                );
-              } else if (action == 'logout') {
-                signOut();
-              } else {
-                Navigator.of(context).push(
-                  MaterialPageRoute<void>(
-                    builder: (_) => ConnectionPage(register: register),
-                  ),
-                );
-              }
-            },
-            itemBuilder: (_) => [
-              PopupMenuItem(
-                value: 'refresh',
-                enabled: !register.busy,
-                child: Text(context.tr('Actualizar catálogo')),
-              ),
-              PopupMenuItem(
-                value: 'settings',
-                child: Text(context.tr('Configuración')),
-              ),
-              PopupMenuItem(
-                value: 'key',
-                child: Text(context.tr('Cambiar caja o iniciar sesión')),
-              ),
-              PopupMenuItem(
-                value: 'logout',
-                enabled: !register.saving,
-                child: Text(context.tr('Cerrar sesión')),
+              Text(
+                catalog.data['name'] as String,
+                style: Theme.of(context).textTheme.labelMedium,
               ),
             ],
           ),
-        ],
-      ),
-      body: Column(
-        children: [
-          if (register.busy) const LinearProgressIndicator(minHeight: 2),
-          if (register.sessionClosed) warning(Register.closedSaleWarning),
-          if (register.reconciliationOrders.isNotEmpty)
-            warning(
-              'Hay ventas por conciliar. Toca aquí para revisarlas.',
-              onTap: () {
-                _ticketSearchTimer?.cancel();
-                setState(() {
-                  ticketSearch = '';
-                  showReconciliation = true;
-                  tab = 2;
-                });
-                _loadTickets(force: true);
-              },
+          actions: [
+            IconButton(
+              tooltip: context.tr('Órdenes activas'),
+              icon: const Icon(Icons.layers_outlined),
+              onPressed: register.saving ? null : chooseOrder,
             ),
-          if (register.hasUnsentClosedSessionRefunds)
-            warning(Register.localOnlyWarning),
-          if (register.status != null)
-            Padding(
-              padding: const EdgeInsets.fromLTRB(16, 8, 16, 4),
-              child: Align(
-                alignment: Alignment.centerLeft,
-                child: Text(
-                  context.tr(register.status!),
-                  maxLines: 2,
-                  overflow: TextOverflow.ellipsis,
-                  style: Theme.of(context).textTheme.bodySmall,
+            IconButton(
+              tooltip: context.tr('Envíos pendientes'),
+              onPressed: showPendingUploads,
+              color: Theme.of(context).colorScheme.primary,
+              icon: Badge.count(
+                count: register.pending,
+                isLabelVisible: register.pending > 0,
+                child: Icon(
+                  register.connected
+                      ? Icons.cloud_done_outlined
+                      : Icons.cloud_off_outlined,
+                  semanticLabel: context.tr(
+                    register.connected ? 'Con conexión' : 'Sin conexión',
+                  ),
                 ),
               ),
             ),
-          Expanded(
-            child: switch (tab) {
-              0 => products(),
-              1 => basket(),
-              _ => orders(),
-            },
-          ),
-        ],
-      ),
-      bottomNavigationBar: NavigationBar(
-        selectedIndex: tabs.indexOf(tab),
-        onDestinationSelected: (index) => _selectTab(tabs[index]),
-        destinations: [for (final index in tabs) destinations[index]],
+            PopupMenuButton<String>(
+              tooltip: context.tr('Opciones de caja'),
+              onSelected: (action) {
+                if (action == 'refresh') {
+                  register.sync(refresh: true);
+                } else if (action == 'settings') {
+                  Navigator.of(context).push(
+                    MaterialPageRoute<void>(
+                      builder: (_) => SettingsPage(register: register),
+                    ),
+                  );
+                } else if (action == 'logout') {
+                  signOut();
+                } else {
+                  Navigator.of(context).push(
+                    MaterialPageRoute<void>(
+                      builder: (_) => ConnectionPage(register: register),
+                    ),
+                  );
+                }
+              },
+              itemBuilder: (_) => [
+                PopupMenuItem(
+                  value: 'refresh',
+                  enabled: !register.busy,
+                  child: Text(context.tr('Actualizar catálogo')),
+                ),
+                PopupMenuItem(
+                  value: 'settings',
+                  child: Text(context.tr('Configuración')),
+                ),
+                PopupMenuItem(
+                  value: 'key',
+                  child: Text(context.tr('Cambiar caja o iniciar sesión')),
+                ),
+                PopupMenuItem(
+                  value: 'logout',
+                  enabled: !register.saving,
+                  child: Text(context.tr('Cerrar sesión')),
+                ),
+              ],
+            ),
+          ],
+        ),
+        body: Column(
+          children: [
+            if (register.busy) const LinearProgressIndicator(minHeight: 2),
+            if (register.sessionClosed) warning(Register.closedSaleWarning),
+            if (register.reconciliationOrders.isNotEmpty)
+              warning(
+                'Hay ventas por conciliar. Toca aquí para revisarlas.',
+                onTap: () {
+                  _ticketSearchTimer?.cancel();
+                  setState(() {
+                    ticketSearch = '';
+                    showReconciliation = true;
+                    tab = 2;
+                  });
+                  _loadTickets(force: true);
+                },
+              ),
+            if (register.hasUnsentClosedSessionRefunds)
+              warning(Register.localOnlyWarning),
+            if (register.status != null)
+              Padding(
+                padding: const EdgeInsets.fromLTRB(16, 8, 16, 4),
+                child: Align(
+                  alignment: Alignment.centerLeft,
+                  child: Text(
+                    context.tr(register.status!),
+                    maxLines: 2,
+                    overflow: TextOverflow.ellipsis,
+                    style: Theme.of(context).textTheme.bodySmall,
+                  ),
+                ),
+              ),
+            Expanded(
+              child: switch (tab) {
+                0 => products(),
+                1 => basket(),
+                _ => orders(),
+              },
+            ),
+          ],
+        ),
+        bottomNavigationBar: NavigationBar(
+          selectedIndex: tabs.indexOf(tab),
+          onDestinationSelected: (index) => _selectTab(tabs[index]),
+          destinations: [for (final index in tabs) destinations[index]],
+        ),
       ),
     );
   }
@@ -793,10 +800,14 @@ class _SalePageState extends State<SalePage> {
     final subcategories = [
       for (final parent in path) navigation.children(parent).toList(),
     ];
+    final searchResult = query.isEmpty
+        ? null
+        : navigation.searchProducts(catalog, category: selected, search: query);
     final groups = navigation.productGroups(
       catalog,
       category: selected,
       search: query,
+      result: searchResult,
     );
     return Padding(
       padding: const EdgeInsets.fromLTRB(16, 12, 16, 0),
@@ -829,6 +840,19 @@ class _SalePageState extends State<SalePage> {
             ],
           ),
           const SizedBox(height: 8),
+          if (searchResult?.approximate == true)
+            Padding(
+              padding: const EdgeInsets.only(bottom: 8),
+              child: Text(
+                context.tr(
+                  'Coincidencias aproximadas. Verifica el producto antes de agregarlo.',
+                ),
+                style: TextStyle(
+                  color: Theme.of(context).colorScheme.primary,
+                  fontWeight: FontWeight.w600,
+                ),
+              ),
+            ),
           Expanded(
             child: LayoutBuilder(
               builder: (context, constraints) {

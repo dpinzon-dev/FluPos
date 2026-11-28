@@ -91,7 +91,7 @@ void main() {
               final sql = call.arguments['sql'] as String;
               if (sql == 'PRAGMA user_version') {
                 return [
-                  {'user_version': 13},
+                  {'user_version': 14},
                 ];
               }
               if (sql.contains('FROM register')) {

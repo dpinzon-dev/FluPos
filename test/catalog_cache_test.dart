@@ -107,7 +107,7 @@ void main() {
             reader.execute('BEGIN IMMEDIATE'),
             throwsStateError,
           );
-          final recovered = await loadCachedRegister(reader);
+          final recovered = await loadCachedRegister(reader, includeImages: true);
           expect(recovered!['catalog'], large);
         } finally {
           await writer.execute('ROLLBACK');
@@ -129,7 +129,7 @@ void main() {
         db,
         () => db.transaction((db) => writeCachedRegister(db, profile, fresh)),
       );
-      final saved = await loadCachedRegister(concurrent);
+      final saved = await loadCachedRegister(concurrent, includeImages: true);
       expect(saved!['catalog'], fresh);
     },
   );

@@ -6,6 +6,7 @@ import 'package:flu_pos/domain/pos.dart';
 import 'package:flutter/services.dart';
 import 'package:flu_pos/data/odoo_credentials.dart';
 import 'package:flu_pos/data/catalog_cache.dart';
+import 'package:flu_pos/data/catalog_images.dart';
 import 'package:flu_pos/data/database_retry.dart';
 
 const backgroundRegisterChannel = MethodChannel('flupos/background_register');
@@ -58,9 +59,11 @@ Future<void> refreshBackgroundRegister() async {
     if (fresh == null) return;
 
     // A foreground update, a switch of register, or logout wins over this job.
-    final encoded = jsonEncode(fresh.data);
+    final prepared = await prepareCatalogImages(jsonEncode(fresh.data));
     await retryDatabaseBusy(
-      () => db.transaction((db) => updateCachedCatalog(db, saved, encoded)),
+      () => db.transaction(
+        (db) => updateCachedCatalog(db, saved, '', prepared: prepared),
+      ),
     );
   } finally {
     odoo?.close();

@@ -6,8 +6,10 @@ import 'dart:io';
 import 'dart:math' as math;
 import 'package:flu_pos/application/register.dart';
 import 'package:flu_pos/data/catalog_cache.dart';
+import 'package:flu_pos/data/catalog_images.dart';
 import 'package:flu_pos/data/odoo_credentials.dart';
 import 'package:flu_pos/data/register_database.dart';
+import 'package:flu_pos/domain/catalog_navigation.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:sqflite/sqflite.dart';
@@ -69,10 +71,19 @@ Future<void> main() async {
         for (var id = 1; id <= 600; id++)
           {
             'id': id,
-            'display_name': 'Producto $id',
+            'display_name': switch (id) {
+              1 => 'Queso campesino 500 g',
+              2 => 'Arroz blanco 500 g',
+              3 => 'Champiñones 250 g',
+              4 => 'Almidón agrio 500 g',
+              5 => 'Café molido 250 g',
+              _ => 'Producto $id',
+            },
+            'default_code': 'REF-$id',
+            'barcode': '770${id.toString().padLeft(8, '0')}',
             'lst_price': 1000,
             'pos_categ_ids': [],
-            'image_128': 'A' * 16384,
+            'image_128': '${'A' * 16376}${id.toString().padLeft(8, '0')}',
           },
       ],
     };
@@ -157,6 +168,55 @@ Future<void> main() async {
   print(
     'FLUPOS_BENCH_PAGE ${jsonEncode({'first_page_ms': pageWatch.elapsedMicroseconds / 1000, 'rows': page.rows.length, 'has_more': page.hasMore, 'stored': stored, 'oldest_found': oldest.rows.any((r) => r['remote'] == 'POS/0')})}',
   );
+  final navigation = CatalogNavigation(register.catalog!.categories, []);
+  final imageKeys = register.catalog!.products
+      .take(6)
+      .map((p) => catalogImageKey(p['image_128']))
+      .whereType<String>()
+      .toList();
+  final imageWatch = Stopwatch()..start();
+  final visibleImages = await Future.wait(
+    imageKeys.map((key) => register.catalogImages!.load(key)),
+  );
+  imageWatch.stop();
+  final imageCount = (await db.rawQuery(
+    'SELECT COUNT(*) AS n FROM catalog_image_meta',
+  )).single['n'];
+  print(
+    'FLUPOS_BENCH_IMAGES ${jsonEncode({'requested': imageKeys.length, 'loaded': visibleImages.where((b) => b != null).length, 'stored': imageCount, 'first_visible_ms': imageWatch.elapsedMicroseconds / 1000})}',
+  );
+  const queries = [
+    'queso campesino',
+    'campesino queso',
+    'almidon',
+    'cafe',
+    'aroz',
+    'queso 250',
+    'REF-1',
+    'producto 590',
+  ];
+  final searchTimes = <String, Object?>{};
+  for (final query in queries) {
+    final timings = <int>[];
+    var count = 0;
+    var cold = 0;
+    for (var iteration = 0; iteration < 50; iteration++) {
+      final timer = Stopwatch()..start();
+      final groups = navigation.productGroups(register.catalog!, search: query);
+      timer.stop();
+      if (iteration == 0) cold = timer.elapsedMicroseconds;
+      count = groups.fold(0, (sum, group) => sum + group.length);
+      timings.add(timer.elapsedMicroseconds);
+    }
+    timings.sort();
+    searchTimes[query] = {
+      'median_us': timings[25],
+      'cold_us': cold,
+      'p95_us': timings[47],
+      'matches': count,
+    };
+  }
+  print('FLUPOS_BENCH_SEARCH ${jsonEncode(searchTimes)}');
   await register.sync();
   register.dispose();
   await server.close(force: true);

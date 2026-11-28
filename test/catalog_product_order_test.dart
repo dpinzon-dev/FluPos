@@ -126,7 +126,7 @@ void main() {
   );
 
   test(
-    'al buscar prioriza favoritos y coincidencias del nombre sobre la secuencia',
+    'al buscar prioriza el nombre exacto y luego favoritos y coincidencias parciales',
     () {
       final searchCatalog = Catalog({
         'products': [
@@ -159,7 +159,7 @@ void main() {
         ],
       });
       expect(order(navigation.productGroups(searchCatalog, search: 'queso')), [
-        [4, 1, 2, 3],
+        [1, 4, 2, 3],
       ]);
       expect(
         order(

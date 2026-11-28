@@ -16,7 +16,7 @@ Future<Database> _openRegisterDatabase({required bool singleInstance}) async {
   return openDatabase(
     '${await getDatabasesPath()}/flupos.db',
     singleInstance: singleInstance,
-    version: 13,
+    version: 14,
     onCreate: (db, _) async {
       await db.execute(
         'CREATE TABLE active_orders (scope TEXT NOT NULL, config INTEGER NOT NULL, payload TEXT NOT NULL, PRIMARY KEY (scope, config))',
@@ -132,6 +132,7 @@ Future<Database> _openRegisterDatabase({required bool singleInstance}) async {
       }
       if (oldVersion < 12) await migrateCatalogChunks(db);
       if (oldVersion < 13) await _createTicketIndexes(db);
+      if (oldVersion < 14) await migrateCatalogImages(db);
     },
   );
 }

@@ -22,6 +22,8 @@ void main() {
   setUp(() => index = ProductSearchIndex(products));
   List<Object?> found(String query) =>
       index.search(query).products.map((p) => p['id']).toList();
+  List<String> suggested(String query) =>
+      index.search(query).suggestions.map((s) => s.query).toList();
 
   test(
     'ignora tildes, mayúsculas y espacios, incluido Unicode descompuesto',
@@ -44,26 +46,33 @@ void main() {
       expect(found('queso')[1], 8);
     },
   );
-  test('sugiere un solo error y marca explícitamente la aproximación', () {
+  test('separa las sugerencias de los productos encontrados normalmente', () {
     final result = index.search('aroz');
-    expect(result.products.single['id'], 4);
-    expect(result.approximate, isTrue);
-    expect(index.search('arro').approximate, isFalse);
+    expect(result.products, isEmpty);
+    expect(suggested('aroz'), ['arroz']);
+    expect(result.suggestions.single.label, 'Arroz');
+    expect(found(result.suggestions.single.query), [4]);
+    expect(index.search('arro').suggestions, isEmpty);
     expect(index.search('zzzz').products, isEmpty);
-    expect(index.search('qso').products, isEmpty);
+    expect(suggested('zzzz'), isEmpty);
+    expect(suggested('qso'), isEmpty);
   });
   test('no confunde tamaños, códigos o dos errores en una consulta', () {
-    expect(found('quesoo 250'), [3]);
+    expect(suggested('quesoo 250'), ['queso 250']);
+    expect(found(suggested('quesoo 250').single), [3]);
     expect(found('queso 5000'), isEmpty);
-    expect(found('aroz 250'), isEmpty);
-    expect(found('aroz blanxo'), isEmpty);
+    expect(suggested('quesoo 5000'), isEmpty);
+    expect(suggested('aroz 250'), isEmpty);
+    expect(suggested('aroz blanxo'), isEmpty);
     expect(found('REF-1'), [1]);
     expect(found('REF-11'), isEmpty);
+    expect(suggested('REF-11'), isEmpty);
     expect(found('77000000001'), [1]);
     expect(found('77000000002'), isEmpty);
+    expect(suggested('77000000002'), isEmpty);
   });
   test(
-    'una coincidencia normal evita mostrar sugerencias y respeta la categoría',
+    'una coincidencia normal no oculta sugerencias y se respeta la categoría',
     () {
       final extra = [
         ...products,
@@ -71,9 +80,14 @@ void main() {
       ];
       final search = ProductSearchIndex(extra);
       expect(search.search('aroz').products.single['id'], 9);
+      expect(search.search('aroz').suggestions.single.query, 'arroz');
       final scoped = search.search('aroz', accepts: (p) => p['id'] == 4);
-      expect(scoped.products.single['id'], 4);
-      expect(scoped.approximate, isTrue);
+      expect(scoped.products, isEmpty);
+      expect(scoped.suggestions.single.query, 'arroz');
+      expect(
+        search.search('aroz', accepts: (p) => p['id'] == 9).suggestions,
+        isEmpty,
+      );
     },
   );
   test('no pierde precisión con números grandes y limita las sugerencias', () {
@@ -87,7 +101,12 @@ void main() {
       search.search('producto 123456789012345678').products.single['id'],
       1,
     );
-    expect(search.search('aroz').products, hasLength(6));
+    expect(search.search('aroz').suggestions.single.query, 'arroz');
+    final alternatives = ProductSearchIndex([
+      for (final name in ['Capa', 'Cana', 'Casa', 'Cava', 'Caza'])
+        {'id': name, 'display_name': name},
+    ]);
+    expect(alternatives.search('caaa').suggestions, hasLength(3));
   });
   test('no interpreta una unidad corta como prefijo de otra presentación', () {
     final search = ProductSearchIndex([
@@ -98,6 +117,60 @@ void main() {
     expect(search.search('queso 500g').products.single['id'], 1);
     expect(search.search('queso 500kg').products.single['id'], 3);
     expect(search.search('queso 500ml').products, isEmpty);
+    expect(search.search('quesoo 500g').suggestions.single.query, 'queso 500g');
+    expect(
+      search.search('quesoo 500 g').suggestions.single.query,
+      'queso 500 g',
+    );
+    expect(search.search('quesoo 500 ml').suggestions, isEmpty);
+    expect(search.search('queso 500 gramoo').suggestions, isEmpty);
+  });
+  test('corrige quajada y coller aunque el error esté en la primera letra', () {
+    final search = ProductSearchIndex([
+      {'id': 1, 'display_name': 'Cuajada fresca'},
+      {'id': 2, 'display_name': 'Koller original'},
+      {'id': 3, 'display_name': 'Producto Quajada especial'},
+      {'id': 4, 'display_name': 'Producto Coller especial'},
+    ]);
+    expect(search.search('quajada').products.single['id'], 3);
+    expect(search.search('quajada').suggestions.single.query, 'cuajada');
+    expect(search.search('coller').products.single['id'], 4);
+    expect(search.search('coller').suggestions.single.query, 'koller');
+    expect(search.search('koller').products.single['id'], 2);
+  });
+  test(
+    'una letra interior omitida en tres letras requiere corrección única',
+    () {
+      final products = <PosRecord>[
+        {'id': 1, 'display_name': 'Anís 500 g'},
+        {'id': 2, 'display_name': 'Anís 250 g'},
+        {'id': 3, 'display_name': 'País'},
+      ];
+      final search = ProductSearchIndex(products);
+      final result = search.search('ais');
+      expect(result.products.single['id'], 3);
+      expect(result.suggestions.single.query, 'anis');
+      expect(result.suggestions.single.label, 'Anís');
+      expect(search.search('ais 500 g').suggestions.single.query, 'anis 500 g');
+      expect(search.search('ais 5000 g').suggestions, isEmpty);
+      expect(search.search('nis').suggestions, isEmpty);
+      expect(search.search('an').suggestions, isEmpty);
+      final ambiguous = ProductSearchIndex([
+        ...products,
+        {'id': 4, 'display_name': 'Aids'},
+      ]);
+      expect(ambiguous.search('ais').suggestions, isEmpty);
+    },
+  );
+  test('no corrige códigos alfanuméricos ni referencias exactas de letras', () {
+    final search = ProductSearchIndex([
+      {'id': 1, 'display_name': 'Producto', 'default_code': 'COLLER'},
+      {'id': 2, 'display_name': 'Koller'},
+      {'id': 3, 'display_name': 'ABCD 124'},
+    ]);
+    expect(search.search('COLLER').products.single['id'], 1);
+    expect(search.search('COLLER').suggestions, isEmpty);
+    expect(search.search('ABC124').suggestions, isEmpty);
   });
   test('reutiliza el índice mientras no cambie la lista de productos', () {
     final catalog = Catalog({'products': products});

@@ -200,12 +200,22 @@ Future<void> main() async {
     final timings = <int>[];
     var count = 0;
     var cold = 0;
+    var suggestions = <String>[];
     for (var iteration = 0; iteration < 50; iteration++) {
       final timer = Stopwatch()..start();
-      final groups = navigation.productGroups(register.catalog!, search: query);
+      final result = navigation.searchProducts(
+        register.catalog!,
+        search: query,
+      );
+      final groups = navigation.productGroups(
+        register.catalog!,
+        search: query,
+        result: result,
+      );
       timer.stop();
       if (iteration == 0) cold = timer.elapsedMicroseconds;
       count = groups.fold(0, (sum, group) => sum + group.length);
+      suggestions = result.suggestions.map((s) => s.query).toList();
       timings.add(timer.elapsedMicroseconds);
     }
     timings.sort();
@@ -214,6 +224,7 @@ Future<void> main() async {
       'cold_us': cold,
       'p95_us': timings[47],
       'matches': count,
+      'suggestions': suggestions,
     };
   }
   print('FLUPOS_BENCH_SEARCH ${jsonEncode(searchTimes)}');

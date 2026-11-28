@@ -70,3 +70,35 @@ El análisis estático quedó limpio y pasaron las tres pruebas de Flutter. La p
 - Se reprodujo el error de la lectura completa de `register` en Medium Phone con un catálogo de 8.388.659 bytes, en una app de prueba aislada y con el emulador en modo de solo lectura. La división en bloques de hasta 65.536 bytes permitió reconstruir exactamente el catálogo y conservó la venta pendiente y el carrito de la prueba.
 - Las pruebas automatizadas usan SQLite nativo y un límite de fila equivalente al de Android. Cubren un catálogo de más de 6 MiB con imágenes y Unicode, reversión de migraciones y escrituras interrumpidas, detección de bloques perdidos y rechazo de actualizaciones de segundo plano obsoletas.
 - No se accedió a la base de datos del teléfono del usuario. La recuperación de sus datos se ejecuta al actualizar e iniciar la app, sin borrar datos ni desinstalarla.
+
+## Sugerencias de búsqueda — 28 de noviembre de 2026 (1.0.47)
+
+Los productos de la cuadrícula corresponden a la búsqueda normal. Las
+correcciones se presentan aparte con «¿Quisiste decir…?» y hasta tres botones.
+Tocar uno cambia el texto y vuelve a buscar; no agrega productos al carrito.
+Se conserva la búsqueda por tildes, palabras en distinto orden, tamaños y códigos.
+
+Las pruebas de dominio cubren `quajada → cuajada`, `coller → koller`, errores
+en la primera letra, convivencia con resultados normales y filtros de categoría.
+`ais → anís` admite únicamente una letra interior omitida en una palabra de
+tres letras y exige que la corrección sea única en el catálogo elegible. Si
+también existe, por ejemplo, `Aids`, esa sugerencia corta se omite. Las distintas
+presentaciones del mismo término producen un solo botón. Las correcciones no
+modifican números ni unidades; tampoco corrigen referencias exactas, familias
+de referencias conocidas ni códigos alfanuméricos compactos.
+
+Las pruebas de widgets verifican selección explícita, texto corregido, ausencia
+de agregados automáticos, borrado del buscador, traducción al inglés y una
+sugerencia larga en pantalla de 360 × 800. Se ejecutan con:
+
+```powershell
+flutter test test/product_search_test.dart test/product_search_widget_test.dart test/catalog_product_order_test.dart
+```
+
+El banco Android `tool/startup_benchmark.dart` informa ahora los productos
+normales y las consultas sugeridas por separado. Por ello, `aroz` puede tener
+cero productos y la sugerencia `arroz`: ya no inserta resultados aproximados en
+la cuadrícula como ocurría en 1.0.46. Las mediciones históricas de esa versión
+en `tool/STARTUP_BENCHMARK.md` conservan su significado original; no se volvió
+a medir el arranque completo para este cambio. No requiere migración de datos
+ni actualización del módulo de Odoo.

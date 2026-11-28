@@ -840,17 +840,37 @@ class _SalePageState extends State<SalePage> {
             ],
           ),
           const SizedBox(height: 8),
-          if (searchResult?.approximate == true)
+          if (searchResult != null && searchResult.suggestions.isNotEmpty)
             Padding(
               padding: const EdgeInsets.only(bottom: 8),
-              child: Text(
-                context.tr(
-                  'Coincidencias aproximadas. Verifica el producto antes de agregarlo.',
-                ),
-                style: TextStyle(
-                  color: Theme.of(context).colorScheme.primary,
-                  fontWeight: FontWeight.w600,
-                ),
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  Text(context.tr('¿Quisiste decir…?')),
+                  Wrap(
+                    spacing: 8,
+                    runSpacing: 4,
+                    children: [
+                      for (final suggestion in searchResult.suggestions)
+                        ActionChip(
+                          avatar: const Icon(Icons.spellcheck, size: 18),
+                          label: Text(
+                            suggestion.label,
+                            maxLines: 1,
+                            overflow: TextOverflow.ellipsis,
+                          ),
+                          onPressed: () => setState(() {
+                            searchController.value = TextEditingValue(
+                              text: suggestion.query,
+                              selection: TextSelection.collapsed(
+                                offset: suggestion.query.length,
+                              ),
+                            );
+                          }),
+                        ),
+                    ],
+                  ),
+                ],
               ),
             ),
           Expanded(

@@ -7,13 +7,21 @@ import 'cached_product_image.dart';
 bool hasProductImage(Object? image) =>
     catalogImageKey(image) != null || (image is String && image.isNotEmpty);
 
-Widget productImage(Object? image, {bool showPlaceholder = true}) {
+Widget productImage(
+  Object? image, {
+  bool showPlaceholder = true,
+  bool priority = false,
+}) {
   final placeholder = showPlaceholder
       ? const Center(child: Icon(Icons.inventory_2_outlined, size: 28))
       : const SizedBox.shrink();
   final key = catalogImageKey(image);
   if (key != null) {
-    return CachedProductImage(imageKey: key, placeholder: placeholder);
+    return CachedProductImage(
+      imageKey: key,
+      placeholder: placeholder,
+      priority: priority,
+    );
   }
   if (image is! String || image.isEmpty) return placeholder;
   try {

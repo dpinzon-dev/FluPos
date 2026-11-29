@@ -125,3 +125,25 @@ Plus ocupa todo el ancho debajo, con altura mínima de 64. Se mantienen los
 colores y las acciones existentes. La prueba de confirmación de
 `test/widget_test.dart` verifica su accesibilidad en pantalla de 360 × 640,
 su posición antes del recibo y el envío manual de apertura de caja en Plus.
+
+## Prioridad de iconos — 29 de noviembre de 2026 (1.0.50)
+
+Los iconos de las categorías de la navegación actual se solicitan con
+prioridad. Las fotos de productos esperan hasta que terminen los iconos
+pendientes, manteniendo disponibles los nombres, precios y controles de venta.
+Al abrir subcategorías, sus iconos adelantan las nuevas fotos en espera; una
+lectura de producto ya iniciada termina normalmente.
+
+El cargador reúne las solicitudes del mismo ciclo de construcción antes de
+elegir las lecturas. Si categoría y producto comparten una imagen, la solicitud
+se promueve sin duplicar la lectura. Se conservan dos lecturas simultáneas y
+los límites de caché de 64 entradas/4 MiB; la cola de fotos pendientes conserva
+como máximo 32. Las solicitudes de iconos no se expulsan por nuevas fotos.
+
+Las pruebas de `test/catalog_images_test.dart` bloquean lecturas individuales
+para verificar el orden, la promoción de solicitudes en cola y activas,
+40 iconos frente a 70 fotos, y la limpieza de la caché sin bloqueos posteriores.
+La prueba de pantalla verifica que el producto se puede consultar mientras
+el icono termina de cargar y que su fotografía se solicita después. Se
+mantienen las pruebas de funcionamiento sin conexión y subcategorías. No hay
+cambio de esquema de SQLite ni descarga anticipada de subcategorías cerradas.

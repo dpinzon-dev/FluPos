@@ -1043,7 +1043,11 @@ class _SalePageState extends State<SalePage> {
       avatar: register.showCategoryImages && hasProductImage(image)
           ? ClipRRect(
               borderRadius: BorderRadius.circular(4),
-              child: productImage(image, showPlaceholder: false),
+              child: productImage(
+                image,
+                showPlaceholder: false,
+                priority: true,
+              ),
             )
           : null,
       backgroundColor: color,

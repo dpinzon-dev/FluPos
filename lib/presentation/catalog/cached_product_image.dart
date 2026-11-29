@@ -21,9 +21,11 @@ class CachedProductImage extends StatefulWidget {
     super.key,
     required this.imageKey,
     required this.placeholder,
+    this.priority = false,
   });
   final String imageKey;
   final Widget placeholder;
+  final bool priority;
   @override
   State<CachedProductImage> createState() => _CachedProductImageState();
 }
@@ -37,15 +39,16 @@ class _CachedProductImageState extends State<CachedProductImage> {
     final loader = CatalogImageScope.of(context);
     if (!identical(loader, _loader) || _image == null) {
       _loader = loader;
-      _image = loader?.load(widget.imageKey);
+      _image = loader?.load(widget.imageKey, priority: widget.priority);
     }
   }
 
   @override
   void didUpdateWidget(covariant CachedProductImage oldWidget) {
     super.didUpdateWidget(oldWidget);
-    if (oldWidget.imageKey != widget.imageKey) {
-      _image = _loader?.load(widget.imageKey);
+    if (oldWidget.imageKey != widget.imageKey ||
+        oldWidget.priority != widget.priority) {
+      _image = _loader?.load(widget.imageKey, priority: widget.priority);
     }
   }
 

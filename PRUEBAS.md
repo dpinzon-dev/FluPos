@@ -116,3 +116,12 @@ subcategorías al abrirlas y la ausencia de lecturas de imágenes aún ocultas.
 Después reconstruye la caja desde la caché local y verifica que reaparece el
 icono sin conexión. Otra prueba verifica imágenes en el formato original y
 el interruptor para mostrarlas u ocultarlas. No requiere migración de datos.
+
+## Botones del recibo — 29 de noviembre de 2026 (1.0.49)
+
+«Imprimir recibo» y «Nueva orden» reparten el ancho disponible, con altura
+mínima de 76, iconos de 28, texto de 18 y separación de 12. «Abrir caja» en
+Plus ocupa todo el ancho debajo, con altura mínima de 64. Se mantienen los
+colores y las acciones existentes. La prueba de confirmación de
+`test/widget_test.dart` verifica su accesibilidad en pantalla de 360 × 640,
+su posición antes del recibo y el envío manual de apertura de caja en Plus.

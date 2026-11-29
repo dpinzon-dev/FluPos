@@ -426,30 +426,37 @@ ${paragraphs(receiptHeading(context).skip(1).toList())}
       {'text': line, 'center': true, 'size': 'small'},
   ];
   Widget receiptActions(BuildContext context) {
+    final buttonStyle = FilledButton.styleFrom(
+      minimumSize: const Size(0, 76),
+      padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 16),
+      textStyle: const TextStyle(fontSize: 18, fontWeight: FontWeight.w700),
+      iconSize: 28,
+    );
     final printButton = FilledButton.icon(
+      style: buttonStyle,
       onPressed: printing ? null : () => printReceipt(context),
       icon: const Icon(Icons.print_outlined),
-      label: Text(context.tr('Imprimir recibo')),
+      label: Text(context.tr('Imprimir recibo'), textAlign: TextAlign.center),
     );
     final newOrder = onNewOrder;
     if (newOrder == null) return printButton;
-    return OverflowBar(
-      alignment: MainAxisAlignment.center,
-      spacing: 8,
-      overflowSpacing: 4,
+    return Row(
       children: [
-        printButton,
-        FilledButton.icon(
-          style: FilledButton.styleFrom(
-            backgroundColor: const Color(0xFF2455A4),
-            foregroundColor: Colors.white,
+        Expanded(child: printButton),
+        const SizedBox(width: 12),
+        Expanded(
+          child: FilledButton.icon(
+            style: buttonStyle.copyWith(
+              backgroundColor: const WidgetStatePropertyAll(Color(0xFF2455A4)),
+              foregroundColor: const WidgetStatePropertyAll(Colors.white),
+            ),
+            onPressed: () {
+              Navigator.pop(context);
+              newOrder();
+            },
+            icon: const Icon(Icons.add_shopping_cart_outlined),
+            label: Text(context.tr('Nueva orden'), textAlign: TextAlign.center),
           ),
-          onPressed: () {
-            Navigator.pop(context);
-            newOrder();
-          },
-          icon: const Icon(Icons.add_shopping_cart_outlined),
-          label: Text(context.tr('Nueva orden')),
         ),
       ],
     );

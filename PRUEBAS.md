@@ -102,3 +102,17 @@ la cuadrícula como ocurría en 1.0.46. Las mediciones históricas de esa versi�
 en `tool/STARTUP_BENCHMARK.md` conservan su significado original; no se volvió
 a medir el arranque completo para este cambio. No requiere migración de datos
 ni actualización del módulo de Odoo.
+
+## Iconos de categorías — 28 de noviembre de 2026 (1.0.48)
+
+La comprobación del avatar solo admitía imágenes en texto y descartaba las
+referencias locales introducidas en 1.0.46. Ahora acepta ambos formatos y
+utiliza el cargador de imágenes existente. El ajuste para mostrar iconos
+conserva su valor; las categorías sin imagen siguen mostrando solo el nombre.
+
+La prueba de regresión guarda PNG reales en SQLite y monta la pantalla de
+venta: comprueba el icono de la categoría principal, los de dos niveles de
+subcategorías al abrirlas y la ausencia de lecturas de imágenes aún ocultas.
+Después reconstruye la caja desde la caché local y verifica que reaparece el
+icono sin conexión. Otra prueba verifica imágenes en el formato original y
+el interruptor para mostrarlas u ocultarlas. No requiere migración de datos.

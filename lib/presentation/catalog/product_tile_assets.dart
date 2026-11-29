@@ -4,6 +4,9 @@ import 'package:flu_pos/presentation/app_language.dart';
 import 'package:flu_pos/data/catalog_images.dart';
 import 'cached_product_image.dart';
 
+bool hasProductImage(Object? image) =>
+    catalogImageKey(image) != null || (image is String && image.isNotEmpty);
+
 Widget productImage(Object? image, {bool showPlaceholder = true}) {
   final placeholder = showPlaceholder
       ? const Center(child: Icon(Icons.inventory_2_outlined, size: 28))

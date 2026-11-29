@@ -3,13 +3,30 @@ import 'dart:typed_data';
 import 'dart:ui' as ui;
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:flutter_localizations/flutter_localizations.dart';
 import 'package:sqflite/sqflite.dart';
+import 'package:flu_pos/application/register.dart';
+import 'package:flu_pos/domain/pos.dart';
 import 'package:flu_pos/data/catalog_cache.dart';
 import 'package:flu_pos/data/catalog_images.dart';
 import 'package:flu_pos/data/catalog_image_loader.dart';
 import 'package:flu_pos/presentation/catalog/cached_product_image.dart';
 import 'package:flu_pos/presentation/catalog/product_tile_assets.dart';
+import 'package:flu_pos/presentation/sale_page.dart';
 import 'support/native_sqlite.dart';
+
+class _CategoryRegister extends Register {
+  _CategoryRegister(PosRecord data, CatalogImageLoader loader) {
+    catalog = Catalog(data);
+    catalogImages = loader;
+    showCategoryImages = true;
+  }
+
+  void imagesEnabled(bool value) {
+    showCategoryImages = value;
+    notifyListeners();
+  }
+}
 
 class _ReadSpy implements DatabaseExecutor {
   _ReadSpy(this.db, {this.delay = Duration.zero});
@@ -67,6 +84,61 @@ void main() {
     await createCatalogChunks(db);
   });
   tearDown(() => db.close());
+  Future<String> png(int color) async {
+    final recorder = ui.PictureRecorder();
+    ui.Canvas(recorder).drawColor(ui.Color(color), ui.BlendMode.src);
+    final picture = recorder.endRecording();
+    final image = await picture.toImage(2, 2);
+    final bytes = await image.toByteData(format: ui.ImageByteFormat.png);
+    image.dispose();
+    picture.dispose();
+    return base64Encode(bytes!.buffer.asUint8List());
+  }
+
+  PosRecord categoryCatalog(List<String> images) => {
+    'config': 1,
+    'session': 2,
+    'company': 1,
+    'name': 'Caja',
+    'currency': 'COP',
+    'decimals': 0,
+    'precision': 1,
+    'products': [],
+    'customers': [],
+    'rules': [],
+    'methods': [],
+    'categories': [
+      {'id': 1, 'name': 'Carnes', 'parent_id': false, 'image_128': images[0]},
+      {'id': 2, 'name': 'Sin imagen', 'parent_id': false, 'image_128': false},
+      {'id': 3, 'name': 'Imagen vacía', 'parent_id': false, 'image_128': ''},
+      {
+        'id': 4,
+        'name': 'Cerdo',
+        'parent_id': [1, 'Carnes'],
+        'image_128': images[1],
+      },
+      {
+        'id': 5,
+        'name': 'Jamón',
+        'parent_id': [4, 'Cerdo'],
+        'image_128': images[2],
+      },
+    ],
+  };
+
+  Widget categoryApp(Register register) => ListenableBuilder(
+    listenable: register,
+    builder: (context, _) => MaterialApp(
+      locale: const Locale('es'),
+      supportedLocales: const [Locale('es')],
+      localizationsDelegates: GlobalMaterialLocalizations.delegates,
+      home: SalePage(register: register),
+    ),
+  );
+
+  Finder chip(String name) => find.widgetWithText(ChoiceChip, name);
+  Finder chipImage(String name) =>
+      find.descendant(of: chip(name), matching: find.byType(Image));
   Future<Map<String, dynamic>> save(List<String> images) => db.transaction(
     (txn) => writeCachedRegister(
       txn,
@@ -278,4 +350,82 @@ void main() {
       loader.clear();
     },
   );
+
+  testWidgets(
+    'categorías y subcategorías muestran sus iconos locales tras reabrir',
+    (tester) async {
+      final light = await tester.runAsync(() async {
+        final images = await Future.wait([
+          png(0xffff0000),
+          png(0xff00ff00),
+          png(0xff0000ff),
+        ]);
+        return db.transaction(
+          (txn) => writeCachedRegister(
+            txn,
+            '{"uid":17}',
+            jsonEncode(categoryCatalog(images)),
+          ),
+        );
+      });
+      final categories = light!['categories'] as List;
+      final spy = _ReadSpy(db);
+      final register = _CategoryRegister(light, CatalogImageLoader(spy));
+      addTearDown(register.dispose);
+      expect(spy.reads, isEmpty);
+      await tester.pumpWidget(categoryApp(register));
+      await tester.pumpAndSettle();
+      expect(chipImage('Carnes'), findsOneWidget);
+      expect(tester.widget<ChoiceChip>(chip('Sin imagen')).avatar, isNull);
+      expect(tester.widget<ChoiceChip>(chip('Imagen vacía')).avatar, isNull);
+      expect(spy.reads.keys, [catalogImageKey(categories[0]['image_128'])]);
+      await tester.tap(chip('Carnes'));
+      await tester.pumpAndSettle();
+      expect(chipImage('Cerdo'), findsOneWidget);
+      expect(chip('Jamón'), findsNothing);
+      await tester.tap(chip('Cerdo'));
+      await tester.pumpAndSettle();
+      expect(chipImage('Jamón'), findsOneWidget);
+      expect(tester.takeException(), isNull);
+
+      await tester.pumpWidget(const SizedBox());
+      final saved = await loadCachedRegister(db);
+      final restored = _CategoryRegister(
+        jsonDecode(saved!['catalog'] as String) as PosRecord,
+        CatalogImageLoader(db),
+      );
+      addTearDown(restored.dispose);
+      await tester.pumpWidget(categoryApp(restored));
+      await tester.pumpAndSettle();
+      expect(chipImage('Carnes'), findsOneWidget);
+      restored.imagesEnabled(false);
+      await tester.pumpAndSettle();
+      expect(tester.widget<ChoiceChip>(chip('Carnes')).avatar, isNull);
+      expect(find.byType(Image), findsNothing);
+      expect(tester.takeException(), isNull);
+      await tester.pumpWidget(const SizedBox());
+    },
+  );
+
+  testWidgets('los iconos originales siguen funcionando y respetan el ajuste', (
+    tester,
+  ) async {
+    final image = await tester.runAsync(() => png(0xffffff00));
+    final spy = _ReadSpy(db);
+    final register = _CategoryRegister(
+      categoryCatalog([image!, image, image]),
+      CatalogImageLoader(spy),
+    );
+    addTearDown(register.dispose);
+    register.showCategoryImages = false;
+    await tester.pumpWidget(categoryApp(register));
+    await tester.pumpAndSettle();
+    expect(tester.widget<ChoiceChip>(chip('Carnes')).avatar, isNull);
+    register.imagesEnabled(true);
+    await tester.pumpAndSettle();
+    expect(chipImage('Carnes'), findsOneWidget);
+    expect(spy.reads, isEmpty);
+    expect(tester.takeException(), isNull);
+    await tester.pumpWidget(const SizedBox());
+  });
 }

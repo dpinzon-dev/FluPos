@@ -1040,7 +1040,7 @@ class _SalePageState extends State<SalePage> {
         : Colors.white;
     return ChoiceChip(
       label: Text(name),
-      avatar: register.showCategoryImages && image is String && image.isNotEmpty
+      avatar: register.showCategoryImages && hasProductImage(image)
           ? ClipRRect(
               borderRadius: BorderRadius.circular(4),
               child: productImage(image, showPlaceholder: false),

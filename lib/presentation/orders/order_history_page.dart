@@ -1,3 +1,6 @@
+import 'dart:async';
+import 'dart:io';
+
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:flu_pos/domain/pos.dart';
@@ -52,6 +55,13 @@ class _OrderHistoryPageState extends State<OrderHistoryPage> {
     return widget.register.recentOrders(ticket: widget.ticket);
   }
 
+  void reloadOrders() {
+    final pending = loadOrders();
+    setState(() {
+      orders = pending;
+    });
+  }
+
   late final refundAccess = widget.register.canRefund().then(
     (allowed) => allowed,
     onError: (Object _) => false,
@@ -74,7 +84,7 @@ class _OrderHistoryPageState extends State<OrderHistoryPage> {
       );
     } catch (error) {
       if (mounted) {
-        showTopNotice(context, context.tr(error.toString()));
+        showTopNotice(context, context.tr(_orderErrorMessage(error)));
       }
     }
   }
@@ -100,7 +110,7 @@ class _OrderHistoryPageState extends State<OrderHistoryPage> {
       setState(() => loadingOptions = null);
       final order = await widget.register.refundCash(id, quantities);
       if (!mounted) return;
-      setState(() => orders = loadOrders());
+      reloadOrders();
       Navigator.of(context).push(
         MaterialPageRoute<void>(
           builder: (_) => ReceiptPage(
@@ -113,12 +123,7 @@ class _OrderHistoryPageState extends State<OrderHistoryPage> {
       );
     } catch (error) {
       if (mounted) {
-        showTopNotice(
-          context,
-          context.tr(
-            error is FormatException ? error.message : error.toString(),
-          ),
-        );
+        showTopNotice(context, context.tr(_orderErrorMessage(error)));
       }
     } finally {
       if (mounted && loadingOptions == id) {
@@ -135,8 +140,46 @@ class _OrderHistoryPageState extends State<OrderHistoryPage> {
       builder: (context, _) => FutureBuilder<List<PosRecord>>(
         future: orders,
         builder: (context, snapshot) {
+          if (snapshot.connectionState == ConnectionState.waiting) {
+            return const Center(child: CircularProgressIndicator());
+          }
           if (snapshot.hasError) {
-            return Center(child: Text(context.tr(snapshot.error.toString())));
+            final error = snapshot.error!;
+            if (!_isConnectionFailure(error)) {
+              return Center(child: Text(context.tr(_orderErrorMessage(error))));
+            }
+            return Center(
+              child: Padding(
+                padding: const EdgeInsets.all(24),
+                child: Column(
+                  mainAxisSize: MainAxisSize.min,
+                  children: [
+                    Icon(
+                      Icons.cloud_off_outlined,
+                      size: 48,
+                      color: Theme.of(context).colorScheme.error,
+                    ),
+                    const SizedBox(height: 16),
+                    Text(
+                      context.tr(_orderErrorMessage(error)),
+                      textAlign: TextAlign.center,
+                      style: Theme.of(context).textTheme.titleMedium,
+                    ),
+                    const SizedBox(height: 8),
+                    Text(
+                      context.tr('Revisa tu conexión e inténtalo de nuevo.'),
+                      textAlign: TextAlign.center,
+                    ),
+                    const SizedBox(height: 16),
+                    FilledButton.icon(
+                      onPressed: reloadOrders,
+                      icon: const Icon(Icons.refresh),
+                      label: Text(context.tr('Reintentar')),
+                    ),
+                  ],
+                ),
+              ),
+            );
           }
           final records = snapshot.data;
           if (records == null) {
@@ -236,3 +279,14 @@ class _OrderHistoryPageState extends State<OrderHistoryPage> {
     ),
   );
 }
+
+bool _isConnectionFailure(Object error) =>
+    error is SocketException ||
+    error is TimeoutException ||
+    error is HttpException;
+
+String _orderErrorMessage(Object error) => _isConnectionFailure(error)
+    ? 'No conectado al servidor de Odoo.'
+    : error is FormatException
+    ? error.message
+    : error.toString();

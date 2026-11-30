@@ -147,3 +147,20 @@ La prueba de pantalla verifica que el producto se puede consultar mientras
 el icono termina de cargar y que su fotografía se solicita después. Se
 mantienen las pruebas de funcionamiento sin conexión y subcategorías. No hay
 cambio de esquema de SQLite ni descarga anticipada de subcategorías cerradas.
+
+## Pedidos de Odoo sin conexión — 30 de noviembre de 2026 (1.0.51)
+
+En «Pedidos recientes de Odoo», los fallos de socket, tiempo de espera y
+conexiones HTTP interrumpidas muestran «No conectado al servidor de Odoo»,
+una indicación para revisar la conexión y un botón «Reintentar». Durante el
+reintento se muestra carga y se conserva el ticket o la búsqueda original.
+El botón solo repite la consulta; no vuelve a registrar ventas ni devoluciones.
+Los avisos al abrir recibos, devolver o imprimir desde esa pantalla utilizan
+el mismo mensaje de conexión. Los errores de sesión y permisos conservan
+su mensaje específico.
+
+`test/order_history_connection_test.dart` cubre los tres tipos de fallo de
+red, recuperación de la consulta con carga visible, búsqueda por ticket,
+consulta de un pedido local, permisos/sesión, inglés y pérdida de conexión
+al abrir un recibo. Se corrigió también la actualización del estado de la
+consulta para no devolver un Future desde el callback de `setState`.

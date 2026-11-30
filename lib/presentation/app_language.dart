@@ -15,6 +15,9 @@ const _translations = {
     '¿Quisiste decir…?': 'Did you mean…?',
     'Cargar más': 'Load more',
     'Reintentar': 'Retry',
+    'No conectado al servidor de Odoo.': 'Not connected to the Odoo server.',
+    'Revisa tu conexión e inténtalo de nuevo.':
+        'Check your connection and try again.',
     'No se pudieron cargar los tickets.': 'Could not load tickets.',
     'Color principal': 'Main color',
     'Vinotinto de Odoo': 'Odoo burgundy',

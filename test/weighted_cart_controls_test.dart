@@ -34,7 +34,7 @@ void main() {
           case 'query':
             if (call.arguments['sql'] == 'PRAGMA user_version') {
               return [
-                  {'user_version': 14},
+                  {'user_version': 15},
               ];
             }
             return <PosRecord>[];

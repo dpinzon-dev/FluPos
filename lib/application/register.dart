@@ -18,6 +18,7 @@ import 'package:flu_pos/data/catalog_image_loader.dart';
 import 'package:flu_pos/data/database_retry.dart';
 import 'package:flu_pos/data/local_tickets.dart';
 import 'package:flu_pos/domain/pos.dart';
+import 'package:flu_pos/domain/scanner_mode.dart';
 import 'package:flu_pos/domain/sale_reconciliation.dart';
 
 class Register extends ChangeNotifier {
@@ -86,6 +87,7 @@ class Register extends ChangeNotifier {
   bool weightByPrice = false;
   int weightGrams = 5;
   double scannerScale = .72;
+  ScannerMode scannerMode = ScannerMode.tap;
   PosRecord printer = {};
   Future<void>? _syncInProgress;
   final _printingTickets = <String, Completer<PosRecord>>{};
@@ -247,6 +249,7 @@ class Register extends ChangeNotifier {
     scannerScale = (settings?['scanner_scale'] as num? ?? .72)
         .clamp(.35, .9)
         .toDouble();
+    scannerMode = parseScannerMode(settings?['scanner_mode']);
     printer = jsonDecode(settings?['printer'] as String? ?? '{}') as PosRecord;
     language = settings?['language'] as String? ?? 'es';
     _quickProducts =
@@ -617,6 +620,7 @@ class Register extends ChangeNotifier {
     bool? weightPrice,
     int? weightPrecision,
     double? scanScale,
+    ScannerMode? scanMode,
     PosRecord? printSettings,
     String? locale,
     PosRecord? quickProduct,
@@ -633,6 +637,7 @@ class Register extends ChangeNotifier {
     weightByPrice = weightPrice ?? weightByPrice;
     weightGrams = weightPrecision ?? weightGrams;
     scannerScale = scanScale ?? scannerScale;
+    scannerMode = scanMode ?? scannerMode;
     printer = printSettings ?? printer;
     language = locale ?? language;
     if (quickProduct != null) {
@@ -657,6 +662,7 @@ class Register extends ChangeNotifier {
       'weight_price': weightByPrice ? 1 : 0,
       'weight_grams': weightGrams,
       'scanner_scale': scannerScale,
+      'scanner_mode': scannerMode.name,
       'printer': jsonEncode(printer),
       'language': language,
       'quick_products': jsonEncode(_quickProducts),

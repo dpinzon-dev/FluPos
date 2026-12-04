@@ -32,7 +32,7 @@ void main() {
           final sql = call.arguments['sql'] as String;
           if (sql == 'PRAGMA user_version') {
             return [
-                  {'user_version': 14},
+                  {'user_version': 15},
             ];
           }
           if (sql.contains('FROM settings') && ++settingsReads == 1) busy();

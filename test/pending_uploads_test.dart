@@ -57,7 +57,7 @@ void main() {
             final statement = args['sql'] as String;
             if (statement == 'PRAGMA user_version') {
               return [
-                  {'user_version': 14},
+                  {'user_version': 15},
               ];
             }
             if (statement.contains('FROM outbox')) return [record];

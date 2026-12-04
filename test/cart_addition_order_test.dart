@@ -42,7 +42,7 @@ void main() {
           case 'query':
             return call.arguments['sql'] == 'PRAGMA user_version'
                 ? <PosRecord>[
-                  {'user_version': 14},
+                  {'user_version': 15},
                   ]
                 : <PosRecord>[];
           case 'insert':

@@ -1,6 +1,9 @@
 import 'package:flutter/material.dart';
 import 'package:flu_pos/application/register.dart';
 import 'package:flu_pos/domain/pos.dart';
+import 'package:flu_pos/domain/scanner_mode.dart';
+import 'package:flu_pos/presentation/catalog/scanner_mode_labels.dart';
+import 'package:flu_pos/presentation/top_notice.dart';
 import 'package:flu_pos/presentation/app_language.dart';
 import 'package:flu_pos/presentation/app_theme.dart';
 import 'package:flu_pos/presentation/settings/app_version_footer.dart';
@@ -163,6 +166,40 @@ class SettingsPage extends StatelessWidget {
             onChanged: (value) => register.saveSettings(left: value),
           ),
           const RegisterCheckSetting(),
+          section(context, 'Escáner de códigos'),
+          Padding(
+            padding: const EdgeInsets.symmetric(vertical: 8),
+            child: DropdownButtonFormField<ScannerMode>(
+              key: ValueKey(register.scannerMode),
+              initialValue: register.scannerMode,
+              isExpanded: true,
+              decoration: InputDecoration(
+                labelText: context.tr('Modo de escaneo'),
+                helperText: context.tr(register.scannerMode.description),
+                helperMaxLines: 3,
+              ),
+              items: [
+                for (final mode in ScannerMode.values)
+                  DropdownMenuItem(
+                    value: mode,
+                    child: Text(context.tr(mode.label)),
+                  ),
+              ],
+              onChanged: (mode) async {
+                if (mode == null) return;
+                try {
+                  await register.saveSettings(scanMode: mode);
+                } catch (_) {
+                  if (context.mounted) {
+                    showTopNotice(
+                      context,
+                      context.tr('No se pudo guardar el modo de escaneo.'),
+                    );
+                  }
+                }
+              },
+            ),
+          ),
           section(context, 'Moneda'),
           ListTile(
             title: Text(context.tr('Moneda de la caja')),

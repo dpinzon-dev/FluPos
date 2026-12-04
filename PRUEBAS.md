@@ -164,3 +164,33 @@ red, recuperación de la consulta con carga visible, búsqueda por ticket,
 consulta de un pedido local, permisos/sesión, inglés y pérdida de conexión
 al abrir un recibo. Se corrigió también la actualización del estado de la
 consulta para no devolver un Future desde el callback de `setState`.
+
+## Disparo del escáner — 3 de diciembre de 2026 (1.0.52)
+
+El modo predeterminado es «Por toque»: la cámara mantiene la vista previa
+para apuntar, pero la app solo procesa un código después de pulsar «Escanear».
+La lectura se desactiva al recibir un código, incluso si no existe o no está
+disponible. Se puede cancelar y caduca tras cuatro segundos sin lectura.
+Otra pulsación permite agregar intencionadamente otra unidad del mismo código
+sin esperar el filtro de repetición del modo automático.
+
+En Configuración → Escáner de códigos se puede elegir «Mantener pulsado»
+(lectura mientras el dedo está sobre el botón; soltar o cancelar pausa) y
+«Automático» (lectura continua con botón de pausa/reanudación). La activación
+por teclado o accesibilidad permite una lectura individual en el modo de
+pulsación mantenida. Se conservan sonidos, vibración, marco ajustable, tarjeta
+del último producto y controles del carrito. El disparador se coloca hacia
+la mano dominante y «Volver al carrito» permanece debajo.
+
+Cambiar de orden, mover o redimensionar el marco, pasar a segundo plano o
+interactuar con la tarjeta pausa la lectura. Las respuestas tardías de una
+consulta anterior no agregan productos a una orden diferente ni después de
+volver a la app. Abrir la entrada de cantidad de un pesable también pausa la
+lectura hasta nueva activación.
+
+La migración 15 añade únicamente `settings.scanner_mode`; los ajustes antiguos
+o desconocidos usan «Por toque». No modifica ventas, carritos ni catálogo.
+Las pruebas de persistencia verifican migración y reapertura de los tres modos;
+las de escáner utilizan una cámara simulada para verificar disparo único,
+duplicados, error/cancelación/caducidad, soltar/cancelar el gesto, pausa y
+reanudación, cambios de orden, ciclo de vida, marco y entrada de pesables.

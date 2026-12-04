@@ -1,4 +1,5 @@
 import 'package:flu_pos/application/register.dart';
+import 'package:flu_pos/domain/scanner_mode.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:sqflite/sqflite.dart';
@@ -55,7 +56,12 @@ void main() {
       final register = Register();
       addTearDown(register.dispose);
       await register.open();
-      expect(migrations, hasLength(4));
+      expect(migrations, hasLength(5));
+      expect(
+        migrations,
+        contains('ALTER TABLE settings ADD COLUMN scanner_mode TEXT'),
+      );
+      expect(register.scannerMode, ScannerMode.tap);
       expect(register.themeColor, 'wine');
       expect(register.showCategoryImages, isFalse);
       expect(register.showCartImages, isFalse);
@@ -65,6 +71,7 @@ void main() {
         cartImages: true,
         hideDecimals: true,
         color: 'blue',
+        scanMode: ScannerMode.hold,
       );
       final restored = Register();
       addTearDown(restored.dispose);
@@ -73,6 +80,18 @@ void main() {
       expect(restored.showCartImages, isTrue);
       expect(restored.hideCopDecimals, isTrue);
       expect(restored.themeColor, 'blue');
+      expect(restored.scannerMode, ScannerMode.hold);
+      await restored.saveSettings(scanMode: ScannerMode.automatic);
+      final automatic = Register();
+      addTearDown(automatic.dispose);
+      await automatic.open();
+      expect(automatic.scannerMode, ScannerMode.automatic);
+      await automatic.saveSettings(scanMode: ScannerMode.tap);
+      final tap = Register();
+      addTearDown(tap.dispose);
+      await tap.open();
+      expect(tap.scannerMode, ScannerMode.tap);
+      expect(parseScannerMode('invalid'), ScannerMode.tap);
     },
   );
 }

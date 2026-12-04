@@ -10,6 +10,29 @@ extension AppLanguage on BuildContext {
 
 const _translations = {
   'en': {
+    'Escáner de códigos': 'Barcode scanner',
+    'Modo de escaneo': 'Scanning mode',
+    'Por toque': 'Tap to scan',
+    'Mantener pulsado': 'Press and hold',
+    'Automático': 'Automatic',
+    'Pulsa Escanear para leer un solo código.': 'Tap Scan to read one barcode.',
+    'Mantén pulsado el botón para leer. Suelta para pausar.':
+        'Hold the button to scan. Release to pause.',
+    'Lee códigos continuamente. Puedes pausar con el botón.':
+        'Scan continuously. Use the button to pause.',
+    'No se pudo guardar el modo de escaneo.':
+        'Could not save the scanning mode.',
+    'No se detectó un código. Vuelve a intentarlo.':
+        'No barcode detected. Try again.',
+    'Buscando producto…': 'Looking up product…',
+    'Lectura activada': 'Scanning enabled',
+    'Escaneo en pausa': 'Scanning paused',
+    'Escanear': 'Scan',
+    'Cancelar lectura': 'Cancel scan',
+    'Mantener para escanear': 'Hold to scan',
+    'Pausar escaneo': 'Pause scanning',
+    'Reanudar escaneo': 'Resume scanning',
+    'Escaneando…': 'Scanning…',
     'Versión': 'Version',
     'Versión no disponible': 'Version unavailable',
     '¿Quisiste decir…?': 'Did you mean…?',

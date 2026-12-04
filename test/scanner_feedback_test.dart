@@ -3,6 +3,7 @@ import 'dart:async';
 import 'package:flu_pos/application/register.dart';
 import 'package:flu_pos/data/odoo.dart';
 import 'package:flu_pos/domain/pos.dart';
+import 'package:flu_pos/domain/scanner_mode.dart';
 import 'package:flu_pos/presentation/catalog/scanner_page.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
@@ -34,6 +35,9 @@ class _Camera extends MobileScannerPlatform {
   Widget buildCameraView() => const SizedBox.expand();
 
   @override
+  Future<void> stop() async {}
+
+  @override
   Future<void> updateScanWindow(Rect? window) async {}
 
   @override
@@ -56,17 +60,25 @@ class _Register extends Register {
     });
   }
 
+  final lookups = <String>[];
+  Future<PosRecord?>? pendingLookup;
+
   @override
-  Future<PosRecord?> lookupBarcode(String code) async => switch (code) {
-    'unavailable' => {
-      'id': 2,
-      'display_name': 'No vendible',
-      'unsupported': true,
-    },
-    'valid' => {'id': 1, 'display_name': 'Encontrado'},
-    'disconnected' => throw const OdooError('Sin conexión con Odoo'),
-    _ => null,
-  };
+  Future<PosRecord?> lookupBarcode(String code) async {
+    lookups.add(code);
+    if (pendingLookup != null) return pendingLookup;
+    return switch (code) {
+      'unavailable' => {
+        'id': 2,
+        'display_name': 'No vendible',
+        'unsupported': true,
+      },
+      'valid' => {'id': 1, 'display_name': 'Encontrado'},
+      'weighted' => {'id': 4, 'display_name': 'Pesable', 'to_weight': true},
+      'disconnected' => throw const OdooError('Sin conexión con Odoo'),
+      _ => null,
+    };
+  }
 
   @override
   bool addScannedProduct(PosRecord product, {double? weight}) {
@@ -99,6 +111,241 @@ class _Register extends Register {
 }
 
 void main() {
+  Future<({_Camera camera, _Register register, List<MethodCall> calls})> mount(
+    WidgetTester tester, {
+    ScannerMode mode = ScannerMode.tap,
+    Future<bool> Function(PosRecord)? weighted,
+  }) async {
+    await tester.binding.setSurfaceSize(const Size(360, 800));
+    addTearDown(() => tester.binding.setSurfaceSize(null));
+    final camera = _Camera();
+    final old = MobileScannerPlatform.instance;
+    MobileScannerPlatform.instance = camera;
+    addTearDown(() {
+      MobileScannerPlatform.instance = old;
+      MobileScannerController.resetPlatformSessionOwner();
+    });
+    final messenger =
+        TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger;
+    const channel = MethodChannel('flupos/device');
+    final calls = <MethodCall>[];
+    messenger.setMockMethodCallHandler(
+      channel,
+      (call) async => calls.add(call),
+    );
+    addTearDown(() => messenger.setMockMethodCallHandler(channel, null));
+    final register = _Register()..scannerMode = mode;
+    addTearDown(register.dispose);
+    await tester.pumpWidget(
+      MaterialApp(
+        locale: const Locale('es'),
+        supportedLocales: const [Locale('es')],
+        localizationsDelegates: GlobalMaterialLocalizations.delegates,
+        home: ScannerPage(
+          register: register,
+          onWeightedProduct: weighted ?? (_) async => false,
+        ),
+      ),
+    );
+    await tester.pumpAndSettle();
+    return (camera: camera, register: register, calls: calls);
+  }
+
+  Future<void> detect(WidgetTester tester, _Camera camera, String code) async {
+    camera.captures.add(BarcodeCapture(barcodes: [Barcode(rawValue: code)]));
+    await tester.pump();
+    await tester.pump();
+  }
+
+  final trigger = find.byKey(const ValueKey('scanner-trigger'));
+
+  testWidgets(
+    'por defecto espera un toque y solo procesa un código por pulsación',
+    (tester) async {
+      final state = await mount(tester);
+      expect(state.register.scannerMode, ScannerMode.tap);
+      await detect(tester, state.camera, 'valid');
+      expect(state.register.lookups, isEmpty);
+      expect(state.calls, isEmpty);
+      await tester.tap(trigger);
+      state.camera.captures.add(
+        BarcodeCapture(barcodes: [Barcode(rawValue: 'valid')]),
+      );
+      state.camera.captures.add(
+        BarcodeCapture(barcodes: [Barcode(rawValue: 'valid')]),
+      );
+      await tester.pumpAndSettle();
+      expect(state.register.cart, {1: 1});
+      expect(state.register.lookups, ['valid']);
+      await detect(tester, state.camera, 'valid');
+      expect(state.register.cart, {1: 1});
+      await tester.tap(trigger);
+      await detect(tester, state.camera, 'valid');
+      expect(
+        state.register.cart,
+        {1: 2},
+        reason: 'Una nueva pulsación permite repetir sin esperar.',
+      );
+      expect(state.calls, hasLength(2));
+      expect(trigger.hitTestable(), findsOneWidget);
+      expect(find.text('Volver al carrito').hitTestable(), findsOneWidget);
+      expect(tester.takeException(), isNull);
+      await tester.pumpWidget(const SizedBox());
+    },
+  );
+
+  testWidgets('un error, cancelar o agotar el tiempo deja la lectura pausada', (
+    tester,
+  ) async {
+    final state = await mount(tester);
+    await tester.tap(trigger);
+    await detect(tester, state.camera, 'unknown');
+    expect(state.calls.single.arguments['error'], isTrue);
+    await detect(tester, state.camera, 'valid');
+    expect(state.register.cart, isEmpty);
+    await tester.tap(trigger);
+    await tester.pump();
+    expect(find.text('Cancelar lectura'), findsOneWidget);
+    await tester.tap(trigger);
+    await detect(tester, state.camera, 'valid');
+    expect(state.register.cart, isEmpty);
+    await tester.tap(trigger);
+    await tester.pump(const Duration(seconds: 4));
+    await tester.pump();
+    expect(
+      find.text('No se detectó un código. Vuelve a intentarlo.'),
+      findsOneWidget,
+    );
+    await detect(tester, state.camera, 'valid');
+    expect(state.register.lookups, ['unknown']);
+    await tester.pump(const Duration(seconds: 4));
+    await tester.pumpWidget(const SizedBox());
+  });
+
+  testWidgets(
+    'mantener pulsado lee hasta soltar y cancelar el gesto también pausa',
+    (tester) async {
+      final state = await mount(tester, mode: ScannerMode.hold);
+      await detect(tester, state.camera, 'valid');
+      expect(state.register.lookups, isEmpty);
+      final gesture = await tester.startGesture(tester.getCenter(trigger));
+      await tester.pump(const Duration(milliseconds: 600));
+      await detect(tester, state.camera, 'valid');
+      expect(state.register.cart, {1: 1});
+      await detect(tester, state.camera, 'valid');
+      expect(state.register.cart, {1: 1});
+      await gesture.up();
+      await tester.pump();
+      await detect(tester, state.camera, 'valid');
+      expect(state.register.cart, {1: 1});
+      final cancelled = await tester.startGesture(tester.getCenter(trigger));
+      await tester.pump(const Duration(milliseconds: 600));
+      await detect(tester, state.camera, 'valid');
+      expect(state.register.cart, {1: 2});
+      await cancelled.cancel();
+      await tester.pump();
+      await detect(tester, state.camera, 'valid');
+      expect(state.register.cart, {1: 2});
+      expect(tester.takeException(), isNull);
+      await tester.pumpWidget(const SizedBox());
+    },
+  );
+
+  testWidgets('el modo automático puede pausarse y reanudarse explícitamente', (
+    tester,
+  ) async {
+    final state = await mount(tester, mode: ScannerMode.automatic);
+    await tester.tap(trigger);
+    await detect(tester, state.camera, 'valid');
+    expect(state.register.cart, isEmpty);
+    expect(find.text('Reanudar escaneo'), findsOneWidget);
+    await tester.tap(trigger);
+    await detect(tester, state.camera, 'valid');
+    expect(state.register.cart, {1: 1});
+    await tester.pumpWidget(const SizedBox());
+  });
+
+  testWidgets(
+    'cambiar de orden invalida consultas pendientes aunque luego se vuelva a ella',
+    (tester) async {
+      final state = await mount(tester);
+      final pending = Completer<PosRecord?>();
+      state.register.pendingLookup = pending.future;
+      final original = state.register.activeOrder;
+      await tester.tap(trigger);
+      await detect(tester, state.camera, 'valid');
+      state.register.displayOrder(ActiveOrder(2));
+      state.register.displayOrder(original);
+      pending.complete({'id': 1, 'display_name': 'Encontrado'});
+      await tester.pumpAndSettle();
+      expect(state.register.cart, isEmpty);
+      expect(state.calls, isEmpty);
+      await detect(tester, state.camera, 'valid');
+      expect(state.register.lookups, ['valid']);
+      await tester.pumpWidget(const SizedBox());
+    },
+  );
+
+  testWidgets('al salir y volver a la app no se reanuda una lectura anterior', (
+    tester,
+  ) async {
+    final state = await mount(tester);
+    final pending = Completer<PosRecord?>();
+    state.register.pendingLookup = pending.future;
+    await tester.tap(trigger);
+    await detect(tester, state.camera, 'valid');
+    tester.binding.handleAppLifecycleStateChanged(AppLifecycleState.inactive);
+    await tester.pumpAndSettle();
+    tester.binding.handleAppLifecycleStateChanged(AppLifecycleState.resumed);
+    await tester.pumpAndSettle();
+    pending.complete({'id': 1, 'display_name': 'Encontrado'});
+    await tester.pumpAndSettle();
+    expect(state.register.cart, isEmpty);
+    state.register.pendingLookup = null;
+    await detect(tester, state.camera, 'valid');
+    expect(state.register.cart, isEmpty);
+    await tester.tap(trigger);
+    await detect(tester, state.camera, 'valid');
+    expect(state.register.cart, {1: 1});
+    await tester.pumpWidget(const SizedBox());
+  });
+
+  testWidgets('mover el marco cancela la lectura armada', (tester) async {
+    final state = await mount(tester);
+    await tester.tap(trigger);
+    final frame = find.byWidgetPredicate(
+      (widget) => widget is GestureDetector && widget.onPanUpdate != null,
+    );
+    await tester.drag(frame, const Offset(20, 10));
+    await tester.pumpAndSettle();
+    await detect(tester, state.camera, 'valid');
+    expect(state.register.lookups, isEmpty);
+    await tester.pumpWidget(const SizedBox());
+  });
+
+  testWidgets(
+    'abrir la cantidad pesable pausa el automático hasta nueva orden de lectura',
+    (tester) async {
+      final quantity = Completer<bool>();
+      final state = await mount(
+        tester,
+        mode: ScannerMode.automatic,
+        weighted: (_) => quantity.future,
+      );
+      await detect(tester, state.camera, 'weighted');
+      await detect(tester, state.camera, 'valid');
+      expect(state.register.lookups, ['weighted']);
+      quantity.complete(false);
+      await tester.pumpAndSettle();
+      await detect(tester, state.camera, 'valid');
+      expect(state.register.cart, isEmpty);
+      await tester.tap(trigger);
+      await detect(tester, state.camera, 'valid');
+      expect(state.register.cart, {1: 1});
+      await tester.pumpWidget(const SizedBox());
+    },
+  );
+
   testWidgets('el escáner distingue errores, aciertos y lecturas repetidas', (
     tester,
   ) async {
@@ -120,7 +367,7 @@ void main() {
       (call) async => calls.add(call),
     );
     addTearDown(() => messenger.setMockMethodCallHandler(channel, null));
-    final register = _Register();
+    final register = _Register()..scannerMode = ScannerMode.automatic;
     addTearDown(register.dispose);
     await tester.pumpWidget(
       MaterialApp(

@@ -12,6 +12,11 @@ const _translations = {
   'en': {
     'Escáner de códigos': 'Barcode scanner',
     'Modo de escaneo': 'Scanning mode',
+    'Duración de lectura (segundos)': 'Scan duration (seconds)',
+    'Tiempo máximo para leer un código después de pulsar Escanear.':
+        'Maximum time to read a barcode after tapping Scan.',
+    'No se pudo guardar la duración de lectura.':
+        'Could not save the scan duration.',
     'Por toque': 'Tap to scan',
     'Mantener pulsado': 'Press and hold',
     'Automático': 'Automatic',

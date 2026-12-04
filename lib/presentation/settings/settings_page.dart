@@ -200,6 +200,46 @@ class SettingsPage extends StatelessWidget {
               },
             ),
           ),
+          if (register.scannerMode == ScannerMode.tap)
+            Padding(
+              padding: const EdgeInsets.symmetric(vertical: 8),
+              child: DropdownButtonFormField<int>(
+                key: ValueKey(register.scannerSeconds),
+                initialValue: register.scannerSeconds,
+                isExpanded: true,
+                menuMaxHeight: 280,
+                decoration: InputDecoration(
+                  labelText: context.tr('Duración de lectura (segundos)'),
+                  helperText: context.tr(
+                    'Tiempo máximo para leer un código después de pulsar Escanear.',
+                  ),
+                  helperMaxLines: 3,
+                ),
+                items: [
+                  for (
+                    var seconds = minScannerSeconds;
+                    seconds <= maxScannerSeconds;
+                    seconds++
+                  )
+                    DropdownMenuItem(value: seconds, child: Text('$seconds s')),
+                ],
+                onChanged: (seconds) async {
+                  if (seconds == null) return;
+                  try {
+                    await register.saveSettings(scanSeconds: seconds);
+                  } catch (_) {
+                    if (context.mounted) {
+                      showTopNotice(
+                        context,
+                        context.tr(
+                          'No se pudo guardar la duración de lectura.',
+                        ),
+                      );
+                    }
+                  }
+                },
+              ),
+            ),
           section(context, 'Moneda'),
           ListTile(
             title: Text(context.tr('Moneda de la caja')),

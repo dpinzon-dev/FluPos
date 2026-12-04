@@ -164,6 +164,12 @@ void main() {
     (tester) async {
       final state = await mount(tester);
       expect(state.register.scannerMode, ScannerMode.tap);
+      expect(state.register.scannerSeconds, 8);
+      expect(tester.getCenter(trigger).dx, closeTo(180, .1));
+      state.register.leftHanded = true;
+      state.register.displayOrder(state.register.activeOrder);
+      await tester.pump();
+      expect(tester.getCenter(trigger).dx, closeTo(180, .1));
       await detect(tester, state.camera, 'valid');
       expect(state.register.lookups, isEmpty);
       expect(state.calls, isEmpty);
@@ -209,8 +215,13 @@ void main() {
     await tester.tap(trigger);
     await detect(tester, state.camera, 'valid');
     expect(state.register.cart, isEmpty);
+    state.register.scannerSeconds = 12;
     await tester.tap(trigger);
     await tester.pump(const Duration(seconds: 4));
+    expect(find.text('Cancelar lectura'), findsOneWidget);
+    await tester.pump(const Duration(seconds: 7));
+    expect(find.text('Cancelar lectura'), findsOneWidget);
+    await tester.pump(const Duration(seconds: 1));
     await tester.pump();
     expect(
       find.text('No se detectó un código. Vuelve a intentarlo.'),

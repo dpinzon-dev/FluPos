@@ -56,12 +56,17 @@ void main() {
       final register = Register();
       addTearDown(register.dispose);
       await register.open();
-      expect(migrations, hasLength(5));
+      expect(migrations, hasLength(6));
       expect(
         migrations,
         contains('ALTER TABLE settings ADD COLUMN scanner_mode TEXT'),
       );
       expect(register.scannerMode, ScannerMode.tap);
+      expect(register.scannerSeconds, 8);
+      expect(
+        migrations,
+        contains('ALTER TABLE settings ADD COLUMN scanner_seconds INTEGER'),
+      );
       expect(register.themeColor, 'wine');
       expect(register.showCategoryImages, isFalse);
       expect(register.showCartImages, isFalse);
@@ -72,6 +77,7 @@ void main() {
         hideDecimals: true,
         color: 'blue',
         scanMode: ScannerMode.hold,
+        scanSeconds: 12,
       );
       final restored = Register();
       addTearDown(restored.dispose);
@@ -81,17 +87,29 @@ void main() {
       expect(restored.hideCopDecimals, isTrue);
       expect(restored.themeColor, 'blue');
       expect(restored.scannerMode, ScannerMode.hold);
+      expect(restored.scannerSeconds, 12);
       await restored.saveSettings(scanMode: ScannerMode.automatic);
       final automatic = Register();
       addTearDown(automatic.dispose);
       await automatic.open();
       expect(automatic.scannerMode, ScannerMode.automatic);
+      expect(automatic.scannerSeconds, 12);
       await automatic.saveSettings(scanMode: ScannerMode.tap);
       final tap = Register();
       addTearDown(tap.dispose);
       await tap.open();
       expect(tap.scannerMode, ScannerMode.tap);
+      expect(tap.scannerSeconds, 12);
       expect(parseScannerMode('invalid'), ScannerMode.tap);
     },
   );
+
+  test('la duración usa ocho segundos si falta o está fuera del rango', () {
+    for (final invalid in [null, '12', 2, 31, -1]) {
+      expect(parseScannerSeconds(invalid), 8);
+    }
+    for (final valid in [3, 8, 12, 30]) {
+      expect(parseScannerSeconds(valid), valid);
+    }
+  });
 }

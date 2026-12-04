@@ -124,7 +124,7 @@ class _ScannerPageState extends State<ScannerPage> with WidgetsBindingObserver {
       resetDuplicateFilter();
       armed = true;
     });
-    readTimer = Timer(const Duration(seconds: 4), () {
+    readTimer = Timer(Duration(seconds: widget.register.scannerSeconds), () {
       if (!mounted) return;
       final notify =
           armed && foreground && ModalRoute.of(context)?.isCurrent == true;
@@ -548,9 +548,7 @@ class _ScannerPageState extends State<ScannerPage> with WidgetsBindingObserver {
                 ),
                 const SizedBox(height: 6),
                 Align(
-                  alignment: widget.register.leftHanded
-                      ? Alignment.centerLeft
-                      : Alignment.centerRight,
+                  alignment: Alignment.center,
                   child: FractionallySizedBox(
                     widthFactor: .85,
                     child: Listener(

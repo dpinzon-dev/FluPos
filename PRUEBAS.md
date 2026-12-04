@@ -194,3 +194,16 @@ Las pruebas de persistencia verifican migración y reapertura de los tres modos;
 las de escáner utilizan una cámara simulada para verificar disparo único,
 duplicados, error/cancelación/caducidad, soltar/cancelar el gesto, pausa y
 reanudación, cambios de orden, ciclo de vida, marco y entrada de pesables.
+
+## Duración y posición del disparador — 3 de diciembre de 2026 (1.0.53)
+
+El botón Escanear queda centrado en ambos modos de mano dominante.
+El tiempo de espera del modo «Por toque» pasa a ocho segundos por defecto.
+Configuración → Escáner de códigos permite elegir de 3 a 30 segundos,
+en pasos de un segundo; este ajuste no limita el modo mantenido ni el automático.
+Encontrar un código sigue desactivando la lectura inmediatamente.
+
+La migración 16 añade `settings.scanner_seconds`; los valores ausentes o
+inválidos usan ocho segundos. Las pruebas verifican la persistencia al reabrir,
+los límites del ajuste, el botón centrado con ambas manos y la caducidad
+configurada a doce segundos mediante una cámara simulada.

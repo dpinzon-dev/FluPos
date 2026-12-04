@@ -88,6 +88,7 @@ class Register extends ChangeNotifier {
   int weightGrams = 5;
   double scannerScale = .72;
   ScannerMode scannerMode = ScannerMode.tap;
+  int scannerSeconds = defaultScannerSeconds;
   PosRecord printer = {};
   Future<void>? _syncInProgress;
   final _printingTickets = <String, Completer<PosRecord>>{};
@@ -250,6 +251,7 @@ class Register extends ChangeNotifier {
         .clamp(.35, .9)
         .toDouble();
     scannerMode = parseScannerMode(settings?['scanner_mode']);
+    scannerSeconds = parseScannerSeconds(settings?['scanner_seconds']);
     printer = jsonDecode(settings?['printer'] as String? ?? '{}') as PosRecord;
     language = settings?['language'] as String? ?? 'es';
     _quickProducts =
@@ -621,6 +623,7 @@ class Register extends ChangeNotifier {
     int? weightPrecision,
     double? scanScale,
     ScannerMode? scanMode,
+    int? scanSeconds,
     PosRecord? printSettings,
     String? locale,
     PosRecord? quickProduct,
@@ -638,6 +641,7 @@ class Register extends ChangeNotifier {
     weightGrams = weightPrecision ?? weightGrams;
     scannerScale = scanScale ?? scannerScale;
     scannerMode = scanMode ?? scannerMode;
+    scannerSeconds = parseScannerSeconds(scanSeconds ?? scannerSeconds);
     printer = printSettings ?? printer;
     language = locale ?? language;
     if (quickProduct != null) {
@@ -663,6 +667,7 @@ class Register extends ChangeNotifier {
       'weight_grams': weightGrams,
       'scanner_scale': scannerScale,
       'scanner_mode': scannerMode.name,
+      'scanner_seconds': scannerSeconds,
       'printer': jsonEncode(printer),
       'language': language,
       'quick_products': jsonEncode(_quickProducts),

@@ -207,3 +207,18 @@ La migración 16 añade `settings.scanner_seconds`; los valores ausentes o
 inválidos usan ocho segundos. Las pruebas verifican la persistencia al reabrir,
 los límites del ajuste, el botón centrado con ambas manos y la caducidad
 configurada a doce segundos mediante una cámara simulada.
+
+## Enfoque por toque — 4 de diciembre de 2026 (1.0.54)
+
+Un toque breve en la vista de cámara solicita enfoque en ese punto y muestra
+un círculo durante un segundo. Funciona dentro y fuera del marco; arrastrar
+el marco sigue moviendo la zona de lectura y no solicita enfoque. Tocar la
+cámara no activa una lectura ni cancela una lectura ya activada con el botón.
+Los controles fuera de la vista previa conservan su función.
+
+Se usa `MobileScannerController.setFocusPoint` de mobile_scanner 7.5.0,
+normalizando el punto respecto al tamaño local de la vista previa. La cámara
+debe soportar enfoque; los errores se muestran sin bloquear el escaneo.
+Las pruebas de cámara simulada verifican coordenadas, gestos, lectura activa,
+fallos y respuestas tardías al cerrar. La eficacia óptica requiere verificar
+con la cámara del teléfono.

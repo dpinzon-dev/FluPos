@@ -37,6 +37,9 @@ class _ScannerPageState extends State<ScannerPage> with WidgetsBindingObserver {
   late ActiveOrder observedOrder;
   late ScannerMode observedMode;
   Timer? readTimer;
+  Timer? focusTimer;
+  Offset? focusPoint;
+  int focusRequest = 0;
   bool armed = false;
   bool holding = false;
   bool automaticActive = false;
@@ -86,6 +89,7 @@ class _ScannerPageState extends State<ScannerPage> with WidgetsBindingObserver {
         !camera.value.isStarting &&
         !camera.value.isRunning) {
       pauseReading(invalidate: true);
+      clearFocus();
     }
     scheduleMicrotask(() {
       if (mounted) setState(() {});
@@ -108,7 +112,10 @@ class _ScannerPageState extends State<ScannerPage> with WidgetsBindingObserver {
     if (!mounted) return;
     setState(() {
       foreground = state == AppLifecycleState.resumed;
-      if (!foreground) pauseReading(invalidate: true);
+      if (!foreground) {
+        pauseReading(invalidate: true);
+        clearFocus();
+      }
     });
   }
 
@@ -198,8 +205,48 @@ class _ScannerPageState extends State<ScannerPage> with WidgetsBindingObserver {
   void startMoving() {
     setState(() {
       pauseReading(invalidate: true);
+      clearFocus();
       movingWindow = true;
     });
+  }
+
+  void clearFocus() {
+    focusRequest++;
+    focusTimer?.cancel();
+    focusPoint = null;
+  }
+
+  Future<void> focusAt(Offset position, Size previewSize) async {
+    if (!mounted ||
+        !foreground ||
+        movingWindow ||
+        !camera.value.isRunning ||
+        previewSize.isEmpty ||
+        ModalRoute.of(context)?.isCurrent != true) {
+      return;
+    }
+    final point = Offset(
+      (position.dx / previewSize.width).clamp(0, 1),
+      (position.dy / previewSize.height).clamp(0, 1),
+    );
+    setState(() {
+      clearFocus();
+      focusPoint = point;
+    });
+    final request = focusRequest;
+    focusTimer = Timer(const Duration(seconds: 1), () {
+      if (mounted) setState(clearFocus);
+    });
+    try {
+      await camera.setFocusPoint(point);
+    } catch (_) {
+      if (!mounted || request != focusRequest || !foreground) return;
+      setState(clearFocus);
+      showTopNotice(
+        context,
+        context.tr('No se pudo ajustar el enfoque. Inténtalo de nuevo.'),
+      );
+    }
   }
 
   void registerChanged() {
@@ -368,6 +415,7 @@ class _ScannerPageState extends State<ScannerPage> with WidgetsBindingObserver {
     widget.register.removeListener(registerChanged);
     noticeTimer?.cancel();
     readTimer?.cancel();
+    focusTimer?.cancel();
     unawaited(camera.dispose());
     super.dispose();
   }
@@ -382,7 +430,9 @@ class _ScannerPageState extends State<ScannerPage> with WidgetsBindingObserver {
           child: Column(
             children: [
               Text(
-                context.tr('Arrastra el marco para mover la zona de escaneo'),
+                context.tr(
+                  'Toca para enfocar · Arrastra el marco para moverlo',
+                ),
               ),
               Slider(
                 min: .35,
@@ -424,54 +474,81 @@ class _ScannerPageState extends State<ScannerPage> with WidgetsBindingObserver {
                 width,
                 height,
               );
-              return Stack(
-                fit: StackFit.expand,
-                children: [
-                  MobileScanner(
-                    controller: camera,
-                    scanWindow: window,
-                    onDetect: scan,
-                    errorBuilder: (context, _) => Center(
-                      child: Text(
-                        context.tr(
-                          'No se pudo usar la cámara. Revisa el permiso de Android.',
+              return GestureDetector(
+                key: const ValueKey('scanner-preview'),
+                behavior: HitTestBehavior.opaque,
+                onTapUp: (event) => focusAt(event.localPosition, size),
+                child: Stack(
+                  fit: StackFit.expand,
+                  children: [
+                    MobileScanner(
+                      controller: camera,
+                      scanWindow: window,
+                      onDetect: scan,
+                      errorBuilder: (context, _) => Center(
+                        child: Text(
+                          context.tr(
+                            'No se pudo usar la cámara. Revisa el permiso de Android.',
+                          ),
                         ),
                       ),
                     ),
-                  ),
-                  IgnorePointer(
-                    child: ScanWindowOverlay(
-                      controller: camera,
-                      scanWindow: window,
-                      color: const Color(0x38000000),
-                      borderColor: Colors.white,
-                      borderWidth: 2,
+                    IgnorePointer(
+                      child: ScanWindowOverlay(
+                        controller: camera,
+                        scanWindow: window,
+                        color: const Color(0x38000000),
+                        borderColor: Colors.white,
+                        borderWidth: 2,
+                      ),
                     ),
-                  ),
-                  Positioned.fromRect(
-                    rect: window,
-                    child: GestureDetector(
-                      behavior: HitTestBehavior.translucent,
-                      onPanStart: (_) => startMoving(),
-                      onPanUpdate: (event) => setState(() {
-                        windowCenter = Offset(
-                          ((window.center.dx + event.delta.dx) / size.width)
-                              .clamp(
-                                width / size.width / 2,
-                                1 - width / size.width / 2,
-                              ),
-                          ((window.center.dy + event.delta.dy) / size.height)
-                              .clamp(
-                                height / size.height / 2,
-                                1 - height / size.height / 2,
-                              ),
-                        );
-                      }),
-                      onPanEnd: (_) => setState(() => movingWindow = false),
-                      onPanCancel: () => setState(() => movingWindow = false),
+                    Positioned.fromRect(
+                      rect: window,
+                      child: GestureDetector(
+                        behavior: HitTestBehavior.translucent,
+                        onPanStart: (_) => startMoving(),
+                        onPanUpdate: (event) => setState(() {
+                          windowCenter = Offset(
+                            ((window.center.dx + event.delta.dx) / size.width)
+                                .clamp(
+                                  width / size.width / 2,
+                                  1 - width / size.width / 2,
+                                ),
+                            ((window.center.dy + event.delta.dy) / size.height)
+                                .clamp(
+                                  height / size.height / 2,
+                                  1 - height / size.height / 2,
+                                ),
+                          );
+                        }),
+                        onPanEnd: (_) => setState(() => movingWindow = false),
+                        onPanCancel: () => setState(() => movingWindow = false),
+                      ),
                     ),
-                  ),
-                ],
+                    if (focusPoint case final point?)
+                      Positioned(
+                        left: (point.dx * size.width - 24).clamp(
+                          0.0,
+                          (size.width - 48).clamp(0.0, double.infinity),
+                        ),
+                        top: (point.dy * size.height - 24).clamp(
+                          0.0,
+                          (size.height - 48).clamp(0.0, double.infinity),
+                        ),
+                        child: IgnorePointer(
+                          child: Container(
+                            key: const ValueKey('scanner-focus-indicator'),
+                            width: 48,
+                            height: 48,
+                            decoration: BoxDecoration(
+                              shape: BoxShape.circle,
+                              border: Border.all(color: Colors.amber, width: 2),
+                            ),
+                          ),
+                        ),
+                      ),
+                  ],
+                ),
               );
             },
           ),

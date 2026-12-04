@@ -13,6 +13,16 @@ import 'package:flutter_localizations/flutter_localizations.dart';
 
 class _Camera extends MobileScannerPlatform {
   final captures = StreamController<BarcodeCapture?>.broadcast();
+  final focusPoints = <Offset>[];
+  Object? focusError;
+  Future<void>? pendingFocus;
+
+  @override
+  Future<void> setFocusPoint(Offset position) async {
+    focusPoints.add(position);
+    if (focusError != null) throw focusError!;
+    await pendingFocus;
+  }
 
   @override
   Stream<BarcodeCapture?> get barcodesStream => captures.stream;
@@ -158,6 +168,93 @@ void main() {
   }
 
   final trigger = find.byKey(const ValueKey('scanner-trigger'));
+
+  testWidgets('tocar dentro y fuera del marco enfoca sin moverlo ni escanear', (
+    tester,
+  ) async {
+    final state = await mount(tester);
+    final preview = find.byKey(const ValueKey('scanner-preview'));
+    final frame = find.byWidgetPredicate(
+      (widget) => widget is GestureDetector && widget.onPanUpdate != null,
+    );
+    final previewRect = tester.getRect(preview);
+    final originalFrame = tester.getRect(frame);
+    await tester.tap(frame);
+    await tester.pump();
+    final expected = originalFrame.center - previewRect.topLeft;
+    expect(state.camera.focusPoints, hasLength(1));
+    expect(
+      state.camera.focusPoints.single.dx,
+      closeTo(expected.dx / previewRect.width, .001),
+    );
+    expect(
+      state.camera.focusPoints.single.dy,
+      closeTo(expected.dy / previewRect.height, .001),
+    );
+    expect(tester.getRect(frame), originalFrame);
+    expect(
+      find.byKey(const ValueKey('scanner-focus-indicator')),
+      findsOneWidget,
+    );
+    await detect(tester, state.camera, 'valid');
+    expect(state.register.lookups, isEmpty);
+    await tester.pump(const Duration(seconds: 1));
+    expect(find.byKey(const ValueKey('scanner-focus-indicator')), findsNothing);
+
+    await tester.tap(trigger);
+    expect(state.camera.focusPoints, hasLength(1));
+    await tester.tapAt(previewRect.topLeft + const Offset(10, 10));
+    await tester.pump();
+    expect(state.camera.focusPoints, hasLength(2));
+    expect(
+      state.camera.focusPoints.last.dx,
+      closeTo(10 / previewRect.width, .001),
+    );
+    expect(
+      state.camera.focusPoints.last.dy,
+      closeTo(10 / previewRect.height, .001),
+    );
+    expect(tester.getRect(frame), originalFrame);
+    expect(find.text('Cancelar lectura'), findsOneWidget);
+    await detect(tester, state.camera, 'valid');
+    expect(state.register.cart, {1: 1});
+    await tester.pumpWidget(const SizedBox());
+    expect(tester.takeException(), isNull);
+  });
+
+  testWidgets('un fallo de enfoque no impide seguir escaneando', (
+    tester,
+  ) async {
+    final state = await mount(tester);
+    state.camera.focusError = PlatformException(code: 'focus_unavailable');
+    await tester.tap(find.byKey(const ValueKey('scanner-preview')));
+    await tester.pumpAndSettle();
+    expect(
+      find.text('No se pudo ajustar el enfoque. Inténtalo de nuevo.'),
+      findsOneWidget,
+    );
+    expect(tester.takeException(), isNull);
+    await tester.tap(trigger);
+    await detect(tester, state.camera, 'valid');
+    expect(state.register.cart, {1: 1});
+    await tester.pump(const Duration(seconds: 4));
+    await tester.pumpWidget(const SizedBox());
+  });
+
+  testWidgets('cerrar el escáner ignora un fallo tardío de enfoque', (
+    tester,
+  ) async {
+    final state = await mount(tester);
+    final pending = Completer<void>();
+    state.camera.pendingFocus = pending.future;
+    await tester.tap(find.byKey(const ValueKey('scanner-preview')));
+    await tester.pump();
+    expect(state.camera.focusPoints, hasLength(1));
+    await tester.pumpWidget(const SizedBox());
+    pending.completeError(PlatformException(code: 'camera_stopped'));
+    await tester.pump();
+    expect(tester.takeException(), isNull);
+  });
 
   testWidgets(
     'por defecto espera un toque y solo procesa un código por pulsación',
@@ -327,8 +424,11 @@ void main() {
     final frame = find.byWidgetPredicate(
       (widget) => widget is GestureDetector && widget.onPanUpdate != null,
     );
-    await tester.drag(frame, const Offset(20, 10));
+    final original = tester.getRect(frame);
+    await tester.drag(frame, const Offset(70, 30));
     await tester.pumpAndSettle();
+    expect(tester.getRect(frame), isNot(original));
+    expect(state.camera.focusPoints, isEmpty);
     await detect(tester, state.camera, 'valid');
     expect(state.register.lookups, isEmpty);
     await tester.pumpWidget(const SizedBox());

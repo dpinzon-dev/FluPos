@@ -21,7 +21,7 @@ Para distribuir FluPos en Android, compila en modo release con `flutter build ap
 
 ## Conectar una caja
 
-1. Introduce la dirección de Odoo y espera la consulta automática. Selecciona una de las bases que publique Odoo. En el entorno de pruebas se usaron `http://192.168.101.230:8069` y `LaBase`.
+1. Introduce la dirección de Odoo y espera la consulta automática. Selecciona una de las bases que publique Odoo.
 2. Introduce el usuario y la contraseña de Odoo. FluPos solicita una clave persistente si Odoo la ofrece para esa cuenta. En las demás cuentas elige la mayor duración que ofrezca Odoo. Guarda la clave y las credenciales cifradas en el almacenamiento seguro de Android para renovar el acceso automáticamente. Usa HTTPS para despliegues fuera de la red de pruebas.
 3. Elige un punto de venta de la lista. Puedes consultar una caja cerrada en FluPos. Abre su sesión desde el Punto de venta de Odoo para cobrar.
 4. Usa **Opciones de caja → Cambiar caja o iniciar sesión** para elegir otra caja o renovar el acceso con las mismas credenciales. Para cambiar de caja, sincroniza los pedidos pendientes y vacía el carrito. Cada caja conserva su propio historial.
@@ -44,7 +44,7 @@ Con **FluPos Session Guard 19.0.1.1.0** o posterior, la app espera avisos de Odo
 
 La versión 19.0.1.1.1 del módulo también avisa cuando cambian los favoritos o la secuencia del PdV. En versiones anteriores, usa **Actualizar catálogo** para recoger esos cambios.
 
-Instala el módulo [FluPos Session Guard](../flu_pos_session_guard/__manifest__.py) en cada base de Odoo 19 que vaya a recibir ventas de FluPos. Copia la carpeta `flu_pos_session_guard` a un directorio de `addons_path`, actualiza la lista de aplicaciones en Odoo e instala **FluPos Session Guard**. El módulo verifica la sesión dentro de la misma transacción que registra la venta. Mientras falte el módulo, FluPos conserva las ventas localmente y muestra un aviso de instalación.
+Instala el módulo [FluPos Session Guard](flu_pos_session_guard/__manifest__.py) en cada base de Odoo 19 que vaya a recibir ventas de FluPos. Copia la carpeta `flu_pos_session_guard` a un directorio de `addons_path`, actualiza la lista de aplicaciones en Odoo e instala **FluPos Session Guard**. El módulo verifica la sesión dentro de la misma transacción que registra la venta. Mientras falte el módulo, FluPos conserva las ventas localmente y muestra un aviso de instalación.
 
 Cada venta conserva los precios e impuestos usados en el cobro. Si la caja cierra y Odoo confirma que el pedido nunca llegó, FluPos lo conserva como **Sin sincronizar · Solo local** y lo excluye de futuros reintentos. Antes de cerrar una caja, verifica que el teléfono indique cero pedidos pendientes. Durante una desconexión, FluPos usa el último estado de caja conocido.
 
@@ -83,3 +83,7 @@ La cantidad de inventario corresponde a la última lectura de la ubicación de o
 
 
 Para personalizar otra moneda, añade su código ISO a `CurrencyFormat.overrides` en `lib/domain/currency_format.dart`. Ahí se definen los separadores de visualización y las teclas rápidas para importes enteros. Odoo proporciona la moneda de la caja, su símbolo y la precisión contable.
+
+## Licencia
+
+El código propio de FluPos y FluPos Session Guard se distribuye bajo [GNU AGPL-3.0](LICENSE), versión 3 únicamente. Puedes usarlo, modificarlo y redistribuirlo cumpliendo esa licencia. Si distribuyes un APK, entrega también su código fuente correspondiente y las instrucciones de compilación. Las versiones modificadas ofrecidas por red deben ofrecer su código fuente según la sección 13. Las dependencias conservan sus licencias; consulta también [NOTICE](NOTICE).

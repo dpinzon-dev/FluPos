@@ -10,6 +10,11 @@ extension AppLanguage on BuildContext {
 
 const _translations = {
   'en': {
+    'Guardando carrito…': 'Saving cart…',
+    'Comprobando venta…': 'Checking sale…',
+    'Guardando venta…': 'Saving sale…',
+    'No se pudo guardar el carrito en el dispositivo. Mantén la app abierta e intenta cobrar de nuevo.':
+        'Could not save the cart on this device. Keep the app open and try checkout again.',
     'Escáner de códigos': 'Barcode scanner',
     'Modo de escaneo': 'Scanning mode',
     'Toca para enfocar · Arrastra el marco para moverlo':

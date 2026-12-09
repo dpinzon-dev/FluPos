@@ -73,6 +73,9 @@ class Register extends ChangeNotifier {
 
   bool busy = false;
   bool saving = false;
+  String? checkoutStage;
+  Future<void> _ordersWrite = Future<void>.value();
+  bool _disposed = false;
   int? refundingOrderId;
   String? status;
   bool connected = false;
@@ -680,7 +683,9 @@ class Register extends ChangeNotifier {
     String? username,
     String? password,
   }) async {
-    if (busy) throw const OdooError('Espera a que termine la sincronización.');
+    if (busy || saving) {
+      throw const OdooError('Espera a que termine la operación.');
+    }
     final switching = catalog != null && catalog!.config != config;
     final reconnecting = requiresSignIn;
     if (switching && (pending > 0 || saving)) {
@@ -827,32 +832,65 @@ class Register extends ChangeNotifier {
     activeOrderId = payload['active'] as int;
   }
 
+  PosRecord _activeOrdersValues(
+    int config,
+    List<ActiveOrder> orders,
+    int active,
+  ) => {
+    'scope': _scope,
+    'config': config,
+    'payload': jsonEncode({
+      'orders': orders.map((order) => order.toJson()).toList(),
+      'active': active,
+    }),
+  };
+
   Future<void> _saveActiveOrders(
     DatabaseExecutor db,
     int config,
     List<ActiveOrder> orders,
     int active,
   ) async {
-    await db.insert('active_orders', {
-      'scope': _scope,
-      'config': config,
-      'payload': jsonEncode({
-        'orders': orders.map((order) => order.toJson()).toList(),
-        'active': active,
-      }),
-    }, conflictAlgorithm: ConflictAlgorithm.replace);
+    await db.insert(
+      'active_orders',
+      _activeOrdersValues(config, orders, active),
+      conflictAlgorithm: ConflictAlgorithm.replace,
+    );
+  }
+
+  Future<void> _persistActiveOrders() {
+    // Freeze both scope and contents now; a queued write must not use a later
+    // cart, account or register. Keep edits ordered even while SQLite is busy.
+    final values = _activeOrdersValues(
+      catalog!.config,
+      activeOrders,
+      activeOrderId,
+    );
+    final write = _ordersWrite.then((_) async {
+      await retryDatabaseBusy(
+        () => _db.insert(
+          'active_orders',
+          values,
+          conflictAlgorithm: ConflictAlgorithm.replace,
+        ),
+      );
+    });
+    // A failed edit must not poison future saves. Its caller still sees the
+    // error, and the next full snapshot can recover all current edits.
+    _ordersWrite = write.then<void>(
+      (_) {},
+      onError: (Object _, StackTrace __) {},
+    );
+    return write;
   }
 
   void _ordersChanged() {
     activeOrder.captureLineOrder();
     unawaited(
-      _saveActiveOrders(
-        _db,
-        catalog!.config,
-        activeOrders,
-        activeOrderId,
-      ).catchError((Object error) {
-        status = 'No se pudo guardar la orden local: $error';
+      _persistActiveOrders().catchError((Object error) {
+        if (_disposed) return;
+        status =
+            'No se pudo guardar el carrito en el dispositivo. Mantén la app abierta e intenta cobrar de nuevo.';
         notifyListeners();
       }),
     );
@@ -1252,9 +1290,21 @@ class Register extends ChangeNotifier {
     if (requiresSignIn) throw const OdooSignInRequired();
     final soldAt = DateTime.now();
     saving = true;
+    checkoutStage = 'Guardando carrito…';
     notifyListeners();
     late final PosRecord order;
     try {
+      // Establish a durable fallback before any network check. The draft is
+      // removed only in the same transaction that commits its paid ticket.
+      try {
+        await _persistActiveOrders();
+      } catch (_) {
+        throw const OdooError(
+          'No se pudo guardar el carrito en el dispositivo. Mantén la app abierta e intenta cobrar de nuevo.',
+        );
+      }
+      checkoutStage = 'Comprobando venta…';
+      notifyListeners();
       if (catalog!.session != snapshot.session) {
         throw const SessionClosed();
       }
@@ -1364,15 +1414,21 @@ class Register extends ChangeNotifier {
       ];
       final replacement = ActiveOrder(activeOrders.last.id + 1);
       next.add(replacement);
-      await _db.transaction((transaction) async {
-        await _enqueue(transaction, snapshot, order, blocked: blocked);
-        await _saveActiveOrders(
-          transaction,
-          snapshot.config,
-          next,
-          replacement.id,
-        );
-      });
+      checkoutStage = 'Guardando venta…';
+      notifyListeners();
+      // Retry only after sqflite has rolled back the entire local transaction.
+      // Keep the same UUID. Do not time out a write that could still commit.
+      await retryDatabaseBusy(
+        () => _db.transaction((transaction) async {
+          await _enqueue(transaction, snapshot, order, blocked: blocked);
+          await _saveActiveOrders(
+            transaction,
+            snapshot.config,
+            next,
+            replacement.id,
+          );
+        }),
+      );
       activeOrders = next;
       activeOrderId = replacement.id;
       history = [
@@ -1388,6 +1444,7 @@ class Register extends ChangeNotifier {
       ticketRevision++;
     } finally {
       saving = false;
+      checkoutStage = null;
       notifyListeners();
     }
     if (soldWithoutSession(order)) {
@@ -1873,6 +1930,7 @@ class Register extends ChangeNotifier {
 
   @override
   void dispose() {
+    _disposed = true;
     catalogImages?.clear();
     _catalogListener++;
     _odoo?.onSignInRequired = null;

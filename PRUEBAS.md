@@ -222,3 +222,32 @@ debe soportar enfoque; los errores se muestran sin bloquear el escaneo.
 Las pruebas de cámara simulada verifican coordenadas, gestos, lectura activa,
 fallos y respuestas tardías al cerrar. La eficacia óptica requiere verificar
 con la cámara del teléfono.
+
+## Recuperación del cobro — 9 de diciembre de 2026 (1.0.55)
+
+Se detectó una debilidad en el guardado del carrito: las escrituras se lanzaban
+sin una cola ni reintentos por bloqueo y el cobro no esperaba su finalización
+antes de validar la venta. Esto no permite atribuir con certeza el incidente
+del teléfono sin los registros de ese momento.
+
+Los cambios del carrito ahora guardan instantáneas completas en orden, con
+reintentos acotados para SQLITE_BUSY/SQLITE_LOCKED. El cobro guarda y espera
+una instantánea actual antes de consultar sesión o permisos. Un fallo de
+guardado impide confirmar y conserva el carrito en memoria con un aviso.
+La cola admite nuevos guardados aunque una escritura anterior haya fallado.
+
+La venta y el reemplazo del carrito conservan su transacción conjunta. Se
+reintenta únicamente una transacción local completamente revertida por
+sqflite, usando el mismo UUID. No se impone un timeout a una escritura que
+podría seguir ejecutándose ni se repite aquí una petición al servidor.
+El cambio de conexión/caja se bloquea durante el cobro. La pantalla muestra
+«Guardando carrito…», «Comprobando venta…» y «Guardando venta…».
+
+`checkout_recovery_test.dart` utiliza el Register y el gestor transaccional
+sqflite reales, transportando SQL a un archivo SQLite de prueba. Siete casos
+verifican: guardados lentos en orden y fallo previo a validar; fallos al
+insertar el ticket, reemplazar el carrito y confirmar; bloqueos del guardado
+y del commit sin duplicados; recuperación tras una escritura fallida y
+conservación de otras órdenes; y doble pulsación durante el guardado.
+Se cierra y reabre el archivo para verificar carrito o venta persistidos.
+Son interrupciones simuladas, no una reproducción del fallo en el teléfono.

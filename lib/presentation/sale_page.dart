@@ -691,7 +691,16 @@ class _SalePageState extends State<SalePage> {
         ),
         body: Column(
           children: [
-            if (register.busy) const LinearProgressIndicator(minHeight: 2),
+            if (register.busy || register.saving)
+              const LinearProgressIndicator(minHeight: 2),
+            if (register.checkoutStage case final stage?)
+              Padding(
+                padding: const EdgeInsets.symmetric(
+                  horizontal: 16,
+                  vertical: 8,
+                ),
+                child: Text(context.tr(stage)),
+              ),
             if (register.sessionClosed) warning(Register.closedSaleWarning),
             if (register.reconciliationOrders.isNotEmpty)
               warning(

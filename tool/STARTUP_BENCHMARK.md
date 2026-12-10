@@ -1,175 +1,102 @@
-# Medición del arranque
+# Startup measurements
 
-La herramienta ejecuta `Register.open()` en Android con SQLite y almacenamiento
-seguro reales. El paquete `com.flupos.startupbench` está separado de FluPos y
-FluPos+. Comprueba la ruta del paquete antes de crear datos. Nunca usa un Odoo real:
-levanta un servidor en `127.0.0.1` con una respuesta de identidad de 400 ms y
-rechaza las operaciones de sincronización.
+The tool runs `Register.open()` on Android using real SQLite and secure storage. Package `com.flupos.startupbench` is separate from FluPos/FluPos+. It checks its package before seeding data. It never uses a real Odoo server: a `127.0.0.1` stub delays identity by 400 ms and rejects synchronization writes.
 
-## Resultado del 27 de noviembre de 2026
+These are historical measurements. The documentation/repository reorganization did not run a new performance benchmark.
 
-Android 17, emulador Medium Phone, compilación release AOT x86_64. Datos sintéticos:
-600 productos con aproximadamente 9,4 MiB de imágenes codificadas y 3.000 tickets
-sincronizados de 30 líneas cada uno. Se conservaron los mismos datos en ambos APK.
-Se hicieron seis arranques de proceso por variante, alternando bloques de tres:
-antes, después, antes, después. No hubo compilaciones mientras se midió.
+## November 27, 2026 results
 
-| Mediana de seis arranques | Antes | Después |
+Android 17, Medium Phone emulator, release AOT x86_64. Synthetic data: 600 products with about 9.4 MiB of encoded images and 3,000 synced tickets, 30 lines each. Both APKs retained the same data. Six process starts per variant alternated blocks of three: before, after, before, after. No builds ran during measurement.
+
+| Median of six starts | Before | After |
 | --- | ---: | ---: |
-| `Register.open()` | 1.948,87 ms | 1.383,76 ms |
-| Máximo RSS observado durante la carga | 292,41 MiB | 229,95 MiB |
-| Mayor intervalo del temporizador de interfaz | 207,5 ms | 148 ms |
+| `Register.open()` | 1,948.87 ms | 1,383.76 ms |
+| Maximum observed RSS during loading | 292.41 MiB | 229.95 MiB |
+| Largest UI timer interval | 207.5 ms | 148 ms |
 
-El tiempo de recuperación mejoró un 29,0 % y el RSS observado bajó 62,45 MiB
-(21,4 %). Los tiempos individuales fueron:
+Recovery improved 29.0%; observed RSS fell 62.45 MiB (21.4%). Individual times:
 
-- Antes: 2.052,20; 1.887,82; 1.890,30; 2.093,60; 1.992,01; 1.905,73 ms.
-- Después: 1.791,37; 1.393,23; 1.374,28; 1.787,89; 1.256,30; 1.191,52 ms.
+- Before: 2,052.20; 1,887.82; 1,890.30; 2,093.60; 1,992.01; 1,905.73 ms.
+- After: 1,791.37; 1,393.23; 1,374.28; 1,787.89; 1,256.30; 1,191.52 ms.
 
-La referencia anterior corresponde a 1.0.43, con la misma instrumentación por
-etapas, antes de introducir recuperación paralela, tickets bajo demanda y
-decodificación de catálogos grandes en otro isolate. El historial tardaba entre
-738 y 812 ms. Después tarda entre 602 y 842 ms, pero se solapa con la lectura de
-credenciales y la validación de acceso, y conserva los tickets codificados.
+The baseline was 1.0.43 with identical stage instrumentation, before parallel recovery, demand-loaded tickets and large-catalogue decoding in another isolate. History took 738–812 ms before and 602–842 ms afterwards, but now overlapped credential/access checks and retained encoded tickets.
 
-Los resultados miden la recuperación de la caja, no el tiempo completo desde
-tocar el icono hasta dibujar el catálogo. Excluyen crear el motor Flutter y
-renderizar las tarjetas. RSS corresponde al proceso completo, no solo al heap
-Dart. El temporizador es un indicador de pausas, no un perfil de fotogramas.
-Los primeros arranques tras instalar el APK optimizado tuvieron pausas de
-482–505 ms al abrir SQLite; no se afirma que todas las pausas hayan desaparecido.
-El emulador y la latencia simulada no sustituyen una medición en el teléfono real.
+This measures register-data recovery, not icon tap to a rendered catalogue. Flutter engine creation and card rendering are excluded. RSS is the whole process, not just the Dart heap; the timer indicates pauses, not frame profiling. Initial optimized-APK starts still showed 482–505 ms SQLite-opening pauses. Emulator results with simulated latency do not replace phone measurements.
 
-## Historial paginado (1.0.45)
+## Paged history (1.0.45)
 
-La carga inicial consulta únicamente pedidos locales sin enviar con estados de
-atención (0, 1, 2 y 3). Los tickets sincronizados y los descartados se consultan
-al entrar en Pedidos, en páginas de 50 ordenadas por fecha y secuencia local.
-Las búsquedas consultan SQLite, incluyendo códigos locales antiguos. Consultar
-un reembolso recupera sus registros locales independientemente de las páginas
-visibles. La migración 13 añade dos índices; conserva tickets, catálogo y carritos.
+Startup reads only unsent local orders needing attention, states 0, 1, 2 and 3. Synced/discarded tickets load on entering Orders in pages of 50 sorted by date and local sequence. Searches query SQLite, including old local codes. Refund lookup loads its records independently of visible pages. Migration 13 adds two indexes and retains tickets, catalogue and carts.
 
-Se repitió la prueba release en el mismo emulador con 600 productos y 3.000
-tickets sincronizados. Se excluyó un arranque de calentamiento por variante;
-la actualización de índices quedó fuera de las muestras posteriores.
+The same emulator and 600-product/3,000-ticket data set were used in release. One warm-up per variant and the index-update cost were excluded.
 
-| Mediana de tres arranques | 1.0.44 | 1.0.45 |
+| Median of three starts | 1.0.44 | 1.0.45 |
 | --- | ---: | ---: |
-| `Register.open()` | 1.462,23 ms | 1.100,41 ms |
-| Etapa de historial/pendientes | 635,82 ms | 15,52 ms |
-| RSS máximo observado | 219,59 MiB | 190,34 MiB |
+| `Register.open()` | 1,462.23 ms | 1,100.41 ms |
+| History/pending stage | 635.82 ms | 15.52 ms |
+| Maximum observed RSS | 219.59 MiB | 190.34 MiB |
 
-La recuperación inicial bajó un 24,7 % adicional en esta prueba. Tiempos:
-antes 1.380,88 / 1.545,20 / 1.462,23 ms; después 992,13 / 1.100,41 / 1.462,23 ms.
-Se observó variación en la lectura del catálogo, especialmente en la tercera
-muestra posterior. El resultado sigue siendo orientativo, no una medición en el
-teléfono del usuario ni del arranque completo de Flutter.
+Recovery improved another 24.7% in this run. Before: 1,380.88 / 1,545.20 / 1,462.23 ms. After: 992.13 / 1,100.41 / 1,462.23 ms. Catalogue-read variance remained, especially the third after sample. These are indicative data-recovery results, not a user-phone or complete Flutter startup measurement.
 
-En las tres muestras posteriores había cero tickets históricos en memoria al
-terminar `open()`, 3.000 tickets persistidos, 50 en la primera consulta y una
-coincidencia al buscar `POS/0`, el más antiguo. La primera página tardó entre
-13,92 y 17,60 ms. `FLUPOS_BENCH_PAGE` recoge estas comprobaciones fuera del tiempo
-de arranque y de su muestreo de memoria.
+All three after samples ended `open()` with zero historical tickets in memory, 3,000 persisted tickets, 50 in the first page and one match for oldest code `POS/0`. First-page queries took 13.92–17.60 ms. `FLUPOS_BENCH_PAGE` records these checks outside startup timing/RSS sampling.
 
-## Imágenes bajo demanda y búsqueda (1.0.46)
+## Demand-loaded images and search (1.0.46)
 
-Se comparó 1.0.45 con 1.0.46 en release AOT x86_64, Android 17, Medium Phone,
-sin compilaciones ni pruebas ejecutándose durante las muestras. La base local
-contenía 600 productos, cada uno con una imagen codificada distinta de 16 KiB,
-y 3.000 tickets sincronizados de 30 líneas. Se mantuvo una validación de acceso
-simulada de 400 ms: la mejora no elimina ni omite la comprobación de identidad.
-Se excluyeron la creación de datos y un calentamiento por variante. Después se
-midieron cinco reinicios completos del proceso antes y cinco después.
+Compared 1.0.45/1.0.46 in release AOT x86_64, Android 17, Medium Phone, without concurrent builds/tests. Local data: 600 products, each with a distinct 16 KiB encoded image, and 3,000 synced 30-line tickets. The 400 ms identity check remained; the optimization does not bypass authentication. Seeding and one warm-up per variant were excluded, followed by five complete process restarts before and five after.
 
-| Mediana de cinco arranques | 1.0.45 | 1.0.46 |
+| Median of five starts | 1.0.45 | 1.0.46 |
 | --- | ---: | ---: |
-| `Register.open()` | 1.153,68 ms | 762,96 ms |
-| Lectura del catálogo | 474,01 ms | 44,38 ms |
-| Decodificación del catálogo | 82,99 ms | 1,19 ms |
-| RSS máximo observado | 192,23 MiB | 121,84 MiB |
-| Mayor intervalo del temporizador | 131 ms | 139 ms |
+| `Register.open()` | 1,153.68 ms | 762.96 ms |
+| Catalogue read | 474.01 ms | 44.38 ms |
+| Catalogue decode | 82.99 ms | 1.19 ms |
+| Maximum observed RSS | 192.23 MiB | 121.84 MiB |
+| Largest timer interval | 131 ms | 139 ms |
 
-La recuperación mejoró un 33,9 % y el RSS bajó 70,39 MiB (36,6 %). No mejoró
-la mediana de la pausa máxima del temporizador; no se afirma que todas las
-pausas ni los fotogramas hayan mejorado. Los tiempos individuales fueron:
+Recovery improved 33.9%; RSS fell 70.39 MiB (36.6%). Median maximum timer pause did not improve, so this is not a claim that every pause/frame improved. Individual times:
 
-- Antes: 1.100,015; 1.271,506; 1.153,683; 1.114,044; 1.160,438 ms.
-- Después: 1.022,394; 735,651; 755,364; 762,960; 1.040,695 ms.
+- Before: 1,100.015; 1,271.506; 1,153.683; 1,114.044; 1,160.438 ms.
+- After: 1,022.394; 735.651; 755.364; 762.960; 1,040.695 ms.
 
-Las imágenes de productos y categorías quedan en tablas locales separadas,
-con fragmentos de hasta 64 KiB. El catálogo inicial contiene referencias;
-las tarjetas solicitan imágenes visibles con un máximo de dos lecturas a la
-vez y una caché limitada. No necesitan conexión. En cada muestra posterior
-se solicitaron seis imágenes: se recuperaron las seis y permanecían las 600
-almacenadas. Esta lectura adicional tardó 23,22–77,89 ms (mediana 47,62 ms),
-fuera de `open()` y de su medición de memoria; no incluye el dibujo del bitmap.
-Las imágenes sintéticas sirven para medir bytes y lecturas, no su calidad
-visual. Otra prueba de widgets usa PNG reales y verifica carga y visualización
-de las tarjetas visibles sin cargar todo el catálogo.
+Product/category images reside in separate local tables, in chunks up to 64 KiB. Initial catalogue data contains references. Visible cards request images with at most two concurrent reads and a bounded cache, without needing network access. Each after sample requested six images, recovered all six and retained all 600 stored images. Additional image reads took 23.22–77.89 ms (median 47.62 ms), outside `open()`/RSS measurement and excluding bitmap drawing. Synthetic images measure bytes/reads, not visual quality. A separate widget test uses real PNGs to check visible-card loading without decoding the entire catalogue.
 
-La migración 14 extrae las imágenes del caché existente dentro de una
-transacción; su coste ocurre una sola vez y quedó fuera de estas muestras.
-Las pruebas de SQLite verifican recuperación del catálogo completo, precios,
-pedidos y carritos conservados, reversión ante fallo y rechazo de una
-actualización de fondo obsoleta. Las consultas históricas siguieron devolviendo
-50 tickets por página, con los 3.000 persistidos y el más antiguo localizable.
+Migration 14 extracts images from existing cache transactionally; its one-time cost was excluded. SQLite tests check catalogue/prices/orders/carts retained, rollback and stale background-refresh rejection. History still returned 50 tickets per page, with 3,000 retained and the oldest searchable.
 
-También se ejecutaron 50 búsquedas por consulta y arranque. Estos son las
-medianas entre arranques de las medianas por consulta, en microsegundos:
+Each query also ran 50 times per process start. Values below are medians across process starts of each query's median, in microseconds:
 
-| Consulta | Antes | Después | Coincidencias antes → después |
+| Query | Before | After | Matches before → after |
 | --- | ---: | ---: | ---: |
 | `queso campesino` | 197 | 71 | 1 → 1 |
 | `campesino queso` | 210 | 68 | 0 → 1 |
 | `almidon` | 229 | 105 | 0 → 1 |
 | `cafe` | 170 | 67 | 0 → 1 |
-| `aroz` | 172 | 81 | 0 → 1 aproximada |
+| `aroz` | 172 | 81 | 0 → 1 fuzzy |
 | `queso 250` | 149 | 43 | 0 → 0 |
-| `REF-1` | 275 | 11 | 111 → 1 exacta |
+| `REF-1` | 275 | 11 | 111 → 1 exact |
 | `producto 590` | 142 | 43 | 1 → 1 |
 
-La primera búsqueda posterior construye un índice local reutilizable y tardó
-5,29 ms de mediana; la referencia anterior no instrumentaba este primer coste
-por separado. Son consultas sobre un conjunto de prueba, no un límite de
-latencia para cualquier catálogo. Las aproximaciones aparecen solo si no hay
-resultados normales, admiten un error en palabras de cuatro letras o más y
-se identifican en pantalla. Números, unidades reconocidas y códigos permanecen
-estrictos; no se añade ningún producto sin selección del usuario.
+The first after search builds a reusable local index and took a median 5.29 ms; the earlier instrumentation did not separate that cost. These are fixture-specific results, not a latency guarantee. At that revision, fuzzy results appeared only without normal matches, allowed one edit in words of four or more letters, and were labelled. Numbers, recognized units and codes stayed strict; products were never automatically added.
 
-Estas cifras miden recuperación de datos con reinicio del proceso, no el tiempo
-completo desde tocar el icono hasta poder ver y usar el catálogo. No incluyen
-crear el motor Flutter ni dibujar tarjetas. RSS corresponde al proceso completo.
-Los resultados deben confirmarse en el teléfono del usuario con sus datos.
+These numbers cover process-restart data recovery, not icon tap to an interactive rendered catalogue. Whole-process RSS and emulator timings must be checked on the user's phone with its own data. Later 1.0.47 suggestions changed how fuzzy results are presented; historical 1.0.46 figures remain unchanged.
 
-## Ejecutar el banco de pruebas
+## Run the benchmark
 
-Con el SDK, JDK, Flutter y la caché de Gradle configurados como para compilar la
-app, ejecutar desde `android`:
+With SDK, JDK, Flutter and Gradle cache configured, run from `android`:
 
 ```powershell
 .\gradlew.bat -I ../tool/startup_benchmark.gradle :app:assembleRelease --offline --console=plain '-Ptarget-platform=android-x64' '-Ptarget=tool/startup_benchmark.dart'
 ```
 
-Comprobar con `aapt dump badging` que el APK tiene el identificador
-`com.flupos.startupbench`. Instalarlo solo en el emulador. El primer inicio genera
-los datos y escribe `FLUPOS_BENCH_SEEDED` en logcat; queda fuera de la medición.
-Cada inicio posterior escribe `FLUPOS_BENCH_RESULT` con tiempos por etapa,
-intervalo máximo del temporizador, memoria RSS y cantidades recuperadas.
+Check `aapt dump badging` reports `com.flupos.startupbench`. Install only on the emulator. The first run seeds data and writes `FLUPOS_BENCH_SEEDED`; exclude it from measurements. Later runs emit `FLUPOS_BENCH_RESULT` with stage timings, maximum timer interval, RSS and recovered counts.
 
 ```powershell
 adb -s emulator-5554 install -r ../build/app/outputs/apk/release/app-release.apk
 adb -s emulator-5554 shell am start -W -n com.flupos.startupbench/com.flupos.flu_pos.MainActivity
 adb -s emulator-5554 logcat -d -s flutter:I
-# En cada repetición, cerrar completamente el proceso y volver a iniciar:
+# Fully stop and restart the process for every sample:
 adb -s emulator-5554 shell am force-stop com.flupos.startupbench
 adb -s emulator-5554 logcat -c
 adb -s emulator-5554 shell am start -W -n com.flupos.startupbench/com.flupos.flu_pos.MainActivity
 ```
 
-La API opcional `Register(onStartupStage: ...)` registra únicamente nombres de
-etapas y duraciones. En debug/profile también emite eventos `FluPos startup:` en
-la línea de tiempo de DevTools. En el APK release normal no recoge métricas.
+`Register(onStartupStage: ...)` records stage names/durations only. Debug/profile also emits `FluPos startup:` DevTools timeline events. The normal release APK does not collect these metrics.
 
-Para volver a compilar la aplicación distribuible, ejecutar Gradle sin el script
-`-I` y sin `-Ptarget`, y verificar su identificador FluPos o FluPos+ antes de copiar
-el APK a `dist`.
+Build the distributable app again without `-I`/`-Ptarget`, and verify its FluPos/FluPos+ package before copying the APK into `dist`.

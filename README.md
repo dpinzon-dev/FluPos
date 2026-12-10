@@ -1,89 +1,137 @@
 # FluPos
 
-Punto de venta para Android. Usa una caja de Odoo 19 como origen del catálogo y registra pedidos de PdV mediante JSON-2.
+[English](README.md) | [Español](README.es.md)
 
-## Compilar
+**An Android point of sale for Odoo 19, built with Flutter.** Browse your catalogue, scan products, take payments and keep selling with a local catalogue when the connection is interrupted.
 
-Se usó Flutter estable 3.44.9 con Dart 3.12.2. Instala el SDK de Android mediante Android Studio y abre un emulador o conecta un teléfono Android.
+## See it in action
 
-```powershell
-cd ruta\al\repositorio
+These are real screenshots of the normal Android app, using an English demonstration catalogue. Product illustrations and customer details are demo data.
+
+| Catalogue | Cart | Split payment |
+| --- | --- | --- |
+| <img src="docs/screenshots/catalogue.png" width="230" alt="English catalogue with product images, stock and categories"> | <img src="docs/screenshots/cart.png" width="230" alt="Cart with quantities, line totals and a clear total due"> | <img src="docs/screenshots/payment.png" width="230" alt="Payment screen with separate cash and bank amounts"> |
+
+| Sale confirmation | Barcode scanner |
+| --- | --- |
+| <img src="docs/screenshots/confirmation.png" width="230" alt="Saved sale with cash received, change and receipt actions"> | <img src="docs/screenshots/scanner.png" width="230" alt="On-demand scanner with an adjustable reading area and the last scanned product"> |
+
+[View the screenshots](docs/screenshots/README.md).
+
+## What you can do
+
+- Sell unit-based and weighed products, edit quantities and manage multiple local carts.
+- Search names and codes, ignore accents, and review spelling suggestions without automatically adding a product.
+- Navigate nested categories using Odoo's order and colours; show category and product images when enabled.
+- Record cash, manually received bank payments and split payments; calculate the amount due and change.
+- Use configured price lists, line discounts and cart-only price overrides when your Odoo permissions allow them.
+- Scan on demand, while holding the trigger, or automatically. Adjust the reading area, tap to focus, and receive sound and vibration feedback.
+- Save sales before clearing the cart, retain pending uploads locally and retry using stable UUIDs.
+- View local and Odoo orders, reprint receipts, and select quantities for supported partial cash refunds.
+- Choose English or Spanish, a theme colour, handedness, scanner settings and currency display options.
+
+## Editions
+
+| | FluPos | FluPos+ |
+| --- | --- | --- |
+| Branch | `main` | `flupos-plus` |
+| Android package | `com.flupos.flu_pos` | `com.flupos.flu_pos.plus` |
+| Printing | Android print service or direct Bluetooth ESC/POS | Odoo Print Master and its local printer agent |
+| Drawer commands through Print Master | Not included | Manual command; optional opening after a sale, disabled by default |
+
+The two editions can be installed side by side. The normal edition does not require Print Master. Plus sends a print job only when requested; a successful request means Odoo accepted the job, not that paper has already been printed. Existing Odoo fiscal invoices use the configured invoice printer and the module's PDF workflow.
+
+For Plus, assign an active **Receipt** printer to the register in Print Master, in the same company, and set the paper width in the app. The app submits an ESC/POS receipt including the logo to the agent's queue. For an existing fiscal invoice, set Print Master's default invoice printer and choose **Print Odoo invoice** from the order; the server generates the PDF. On Windows, the agent's PDF workflow requires a system printer and SumatraPDF. Review job status in Print Master.
+
+## Project layout
+
+The Android app and the Odoo addon are **separate repositories**. Keep them next to each other when working on both:
+
+```text
+FluPos/
+├── flu_pos/                  # This Flutter repository
+└── flu_pos_session_guard/    # Independent Odoo addon repository
+```
+
+The app does not contain, build or install the server addon. Install **FluPos Session Guard** separately in every Odoo database that receives sales from FluPos. Its own README describes installation and packaging.
+
+## Connect to Odoo
+
+1. Install Odoo 19 Point of Sale and FluPos Session Guard on a deployment that allows Python addons. This integration is not for Odoo Online SaaS.
+2. Enter your Odoo URL. Choose a database from the automatically discovered list, then sign in with your own Odoo username and password.
+3. Select a register and download its catalogue. Open the register session in Odoo before normal synchronization.
+4. For FluPos+, also install/configure Print Master, run its printer agent and assign the receipt printer to the register in the same company.
+
+The app obtains an API key using Odoo's supported sign-in flow and stores access credentials in Android secure storage. It attempts renewal when Odoo rejects expired access; changed credentials return you to sign-in. Network failures preserve credentials for a later retry. Use HTTPS outside a controlled test network.
+
+### Offline sales and register sessions
+
+Each confirmed sale is persisted locally before the cart is replaced. Retrying uses the same UUID and original sale time. Synchronization validates the register, company and session.
+
+If the original session closes before an unsent sale arrives, the app requires reconciliation. You can discard its upload while retaining the local ticket, or authorize sending it to the current session using the synchronization time. A sale made knowingly without an open session requires a warning and later authorization; it retains its purchase time only when reconciled on the same local calendar day.
+
+Check that every device has **zero pending uploads before closing a register**. While offline, the app only knows the last register state it received. Catalogue notifications update changed products and inventory, and the saved cursor recovers missed events after reconnection. A reverse proxy must allow notification requests lasting more than 22 seconds.
+
+### Supported scope
+
+The tested scope includes COP, unit/weighed products, supported price lists and simple percentage taxes. Unsupported lots, serial numbers, combos, tax combinations and incompatible customer fiscal positions are blocked. Invoiced, digital and mixed-payment refunds must be managed in Odoo. Manually recorded bank payments are payments already received externally; FluPos is not a payment-terminal integration or a DIAN electronic-invoicing service.
+
+Bluetooth printing requires a compatible ESC/POS printer. The default paper setting is 58 mm; choose the correct width and dot count for your printer. The acceptance report distinguishes software tests from physical printer checks supplied by the user.
+
+## Build and run
+
+The recorded development environment uses Flutter **3.44.9**, Dart **3.12.2**, an Android SDK and JDK 17. Install an emulator or connect an Android device.
+
+```sh
 flutter pub get
 flutter analyze
 flutter test
-flutter build apk --debug
 flutter run
+flutter build apk --release
 ```
 
-El APK de depuración quedó en `build/app/outputs/apk/debug/app-debug.apk`. Incluye ARM de 32 y 64 bits y x86-64.
+Configure release signing locally in `android/key.properties`:
 
-Para distribuir FluPos en Android, compila en modo release con `flutter build apk --release`. La firma se configura localmente en `android/key.properties` con `storeFile`, `storePassword`, `keyAlias` y `keyPassword`. Guarda una copia segura del archivo de clave y su contraseña. Las actualizaciones del APK deben usar la misma clave.
+```properties
+storeFile=/secure/path/to/your-release-key.jks
+storePassword=YOUR_STORE_PASSWORD
+keyAlias=YOUR_KEY_ALIAS
+keyPassword=YOUR_KEY_PASSWORD
+```
 
-## Conectar una caja
+Never commit this file, a keystore, credentials or device databases. Updating an installed APK requires the same package ID and signing key. The standard release build includes ARM32, ARM64 and x86-64.
 
-1. Introduce la dirección de Odoo y espera la consulta automática. Selecciona una de las bases que publique Odoo.
-2. Introduce el usuario y la contraseña de Odoo. FluPos solicita una clave persistente si Odoo la ofrece para esa cuenta. En las demás cuentas elige la mayor duración que ofrezca Odoo. Guarda la clave y las credenciales cifradas en el almacenamiento seguro de Android para renovar el acceso automáticamente. Usa HTTPS para despliegues fuera de la red de pruebas.
-3. Elige un punto de venta de la lista. Puedes consultar una caja cerrada en FluPos. Abre su sesión desde el Punto de venta de Odoo para sincronizar. Vender sin caja requiere aceptar la advertencia y conciliar después.
-4. Usa **Opciones de caja → Cambiar caja o iniciar sesión** para elegir otra caja o renovar el acceso con las mismas credenciales. Para cambiar de caja, sincroniza los pedidos pendientes y vacía el carrito. Cada caja conserva su propio historial.
+To package the app and its matching source after committing your changes:
 
-## Vender desde el teléfono
+```sh
+python tool/package_release.py --edition normal
+# On flupos-plus:
+python tool/package_release.py --edition plus
+```
 
-Al actualizar desde una versión que no guardaba la contraseña, inicia sesión una vez. Cuando Odoo rechace una clave vencida, la app intenta recuperar el acceso con las credenciales guardadas para ese servidor, base y usuario. Solo vuelve al formulario si la renovación requiere intervención, por ejemplo cuando cambió la contraseña. Los errores de red o servidor conservan las credenciales para volver a intentarlo; los errores de permisos no provocan una renovación. Cerrar sesión borra las credenciales guardadas de esa cuenta.
+Output goes to the ignored `dist/` directory. The app's source and release ZIPs exclude the server addon; package the guard from its own repository.
 
-- **Productos** muestra una cuadrícula táctil, búsqueda por nombre o código y filtros por categoría. Toca una tarjeta para añadir una unidad.
-- **Carrito** reúne las cantidades, el cliente y el cobro. Antes de confirmar, revisa el importe que se registra según el método y el redondeo de caja. En efectivo, el teclado empieza en el total. El primer dígito reemplaza ese importe y la app calcula el cambio. Para tarjeta, registra un pago ya recibido mediante un medio externo.
-- **Pedidos** muestra ventas pendientes, sincronizadas y las que requieren revisión. Puedes desplegar cada pedido para ver sus líneas, UUID y el motivo de revisión. **Sincronizar** reintenta los pedidos pendientes y los que quedaron en revisión. Usa **Opciones de caja → Actualizar catálogo** para descargar cambios de Odoo.
+## Code and contribution
 
-Las tres pantallas quedan en la navegación inferior, al alcance del pulgar. Las cantidades y el cobro tienen controles táctiles separados y el confirmador de pago conserva visible el importe final.
+- `lib/domain`: pricing, payments, quantities, search and refund rules.
+- `lib/application`: carts, settings, persistence and synchronization coordination.
+- `lib/data`: Odoo API access, SQLite storage and migrations.
+- `lib/presentation`: catalogue, cart, payment, receipt, order and settings screens.
+- `test`: domain, widget and persistence regression tests.
 
-## Persistencia y sincronización
+To add a language, extend `appLanguages` and translations in `lib/presentation/app_language.dart`. Currency display and quick-key defaults live in `lib/domain/currency_format.dart`; Odoo remains the source of the register currency and accounting precision. Keep both README languages in sync when contributing.
 
-SQLite guarda el catálogo en bloques de 64 KiB dentro de una transacción, para que las imágenes no superen el límite de lectura por fila de Android. La actualización migra el catálogo existente sin descargarlo de nuevo. Las lecturas usan una misma instantánea y una actualización de segundo plano se descarta si cambió la cuenta o el catálogo desde que se inició. Cada venta confirmada se guarda en la cola de salida antes de limpiar el carrito. Tras reiniciar, los pedidos siguen disponibles. FluPos conserva un UUID por pedido, línea y pago y guarda la hora de confirmación del cobro en UTC. Al sincronizar verifica también la sesión y la fecha de la venta en Odoo.
+Validation: [test history](TESTING.md), [live acceptance instructions](docs/QA_ACCEPTANCE.md), [Odoo Apps acceptance report](docs/qa/odoo_apps_2026-12-10.md), and [startup measurements](tool/STARTUP_BENCHMARK.md). Historical measurements and acceptance results describe their recorded revisions, not a new benchmark of this documentation update.
 
-Con **FluPos Session Guard 19.0.1.1.0** o posterior, la app espera avisos de Odoo por una petición JSON-2 de hasta 22 segundos. Odoo despierta la petición al confirmar cambios de productos, inventario o sesión. La app guarda el último aviso procesado en SQLite y recupera los pendientes al reconectarse. Odoo conserva los avisos al menos siete días. Si el historial necesario ya se eliminó o cambió una configuración compartida como las tarifas, la app descarga el catálogo completo. Si hay un proxy HTTP, debe permitir respuestas de más de 22 segundos.
+## Project links
 
-La versión 19.0.1.1.1 del módulo también avisa cuando cambian los favoritos o la secuencia del PdV. En versiones anteriores, usa **Actualizar catálogo** para recoger esos cambios.
+| Resource | URL |
+| --- | --- |
+| App repository | **To be added** <!-- APP_REPOSITORY_URL --> |
+| Session Guard repository | **To be added** <!-- GUARD_REPOSITORY_URL --> |
+| APK / releases | **To be added** <!-- RELEASES_URL --> |
+| Issues / support | **To be added** <!-- SUPPORT_URL --> |
 
-Instala el módulo [FluPos Session Guard](flu_pos_session_guard/__manifest__.py) en cada base de Odoo 19 que vaya a recibir ventas de FluPos. Copia la carpeta `flu_pos_session_guard` a un directorio de `addons_path`, actualiza la lista de aplicaciones en Odoo e instala **FluPos Session Guard**. El módulo verifica la sesión dentro de la misma transacción que registra la venta. Mientras falte el módulo, FluPos conserva las ventas localmente y muestra un aviso de instalación.
+## License
 
-Cada venta conserva los precios e impuestos usados en el cobro. Si la caja cierra y Odoo confirma que el pedido nunca llegó, FluPos lo conserva **Por conciliar**. Puedes descartar su envío o autorizar su incorporación a la caja actual con la fecha de sincronización. Una venta realizada sabiendo que no había caja conserva su hora de compra únicamente si se autoriza el mismo día calendario. Los descartes permanecen locales y quedan excluidos de los reintentos y avisos de conciliación. Antes de cerrar una caja, verifica que el teléfono indique cero pedidos pendientes. Durante una desconexión, FluPos usa el último estado de caja conocido.
-
-En **Configuración → Hora de consulta de caja**, elige desde cuándo Android debe comprobar en segundo plano si Odoo abrió una nueva sesión. La hora inicial es 8:00 a. m. de Colombia. Android puede demorar la comprobación según la conexión y la batería. FluPos verifica la sesión también al abrir o volver a la app. La apertura de caja se hace en Odoo y los pedidos conservan la sesión en que se vendieron.
-
-El alcance probado es una caja seleccionada a la vez, venta por unidades o peso, tarifas configuradas en la moneda de la caja e impuestos porcentuales simples. Los cambios manuales de precio, tarifa y descuento respetan los permisos y ajustes de Odoo. Los productos con lotes, series, combos o impuestos compuestos quedan deshabilitados. Los clientes con otra tarifa o posición fiscal quedan deshabilitados. En **Pedidos de Odoo → Reembolsar en efectivo** puedes seleccionar las cantidades por producto de una venta en efectivo. Las devoluciones de pedidos facturados, con pagos digitales o mixtos se gestionan en Odoo.
-
-La referencia para el flujo móvil fue la pantalla de productos de la rama oficial. [Pantalla de productos](https://github.com/odoo/odoo/blob/saas-19.1/addons/point_of_sale/static/src/app/screens/product_screen/product_screen.xml)
-
-La integración usa el pedido nativo y JSON-2. [Rama saas-19.1](https://github.com/odoo/odoo/tree/saas-19.1), [pedido PdV en 19.0](https://github.com/odoo/odoo/blob/19.0/addons/point_of_sale/models/pos_order.py) y [API JSON-2](https://www.odoo.com/documentation/19.0/developer/reference/external_api.html).
-
-
-
-
-## Escanear, imprimir y configurar
-
-- Abre **Escanear código** en Productos y concede acceso a la cámara. El escáner usa el código de barras del catálogo guardado. En el modo predeterminado pulsa **Escanear** para leer un solo código; pulsa de nuevo para añadir otra unidad. El modo de lectura y su duración se configuran en Ajustes.
-- El escáner también está en el Carrito. Arrastra el marco y usa el deslizador para elegir el tamaño de la zona de lectura. El tamaño queda guardado en el dispositivo.
-- Después del cobro, **Imprimir recibo** abre el cuadro de impresión de Android. Puedes usar una impresora disponible para Android o guardar un PDF.
-- Para imprimir sin diálogo, vincula una impresora térmica ESC/POS con Bluetooth clásico en Android y actívala en **Configuración → Impresión directa**. El rollo predeterminado es de 58 mm. Ajusta el ancho en puntos si tu modelo tiene un ancho imprimible diferente.
-- Al imprimir, FluPos espera hasta un segundo para usar la referencia de Odoo. Si sigue pendiente, el recibo lleva el código local. En **Pedidos** puedes buscar por ambos códigos y abrir el pedido de Odoo para reembolsarlo cuando esté confirmado.
-- En **Configuración → Pos Cashier Tools**, el peso por precio permite elegir el incremento en gramos. El predeterminado es 5 g.
-- En **Pedidos → Pedidos de Odoo** puedes consultar los 100 pedidos pagados más recientes de la caja, reimprimir recibos y abrir la factura fiscal cuando ya existe en Odoo. La consulta del historial remoto requiere conexión. Los recibos de ventas hechas en el dispositivo se pueden abrir desde su historial local.
-- **Configuración** permite elegir el tema, la mano dominante, el símbolo de moneda y el idioma de la app. Para añadir un idioma, registra el código en `appLanguages` y añade sus traducciones en `lib/presentation/app_language.dart`.
-- En **Configuración → Pos Cashier Tools → Agregado rápido**, elige un producto existente del catálogo. En el carrito, pulsa **+**, escribe el precio unitario, usa **×** si necesitas cambiar la cantidad y pulsa **+** para añadir la línea. La función respeta la restricción de cambios de precio configurada en Odoo.
-
-## Estructura del código
-
-- `lib/domain` contiene las reglas de precios, cobro y devolución.
-- `lib/application` coordina el carrito, los ajustes y la sincronización.
-- `lib/data` contiene la comunicación con Odoo y las migraciones de SQLite.
-- `lib/presentation` organiza las pantallas por catálogo, cobro, pedidos, ajustes y conexión.
-
-La cantidad de inventario corresponde a la última lectura de la ubicación de origen de la caja. Puede ser negativa si Odoo registra stock negativo. La cantidad del carrito se muestra a la derecha.
-
-
-
-Para personalizar otra moneda, añade su código ISO a `CurrencyFormat.overrides` en `lib/domain/currency_format.dart`. Ahí se definen los separadores de visualización y las teclas rápidas para importes enteros. Odoo proporciona la moneda de la caja, su símbolo y la precisión contable.
-
-## Licencia
-
-El código propio de FluPos y FluPos Session Guard se distribuye bajo [GNU AGPL-3.0](LICENSE), versión 3 únicamente. Puedes usarlo, modificarlo y redistribuirlo cumpliendo esa licencia. Si distribuyes un APK, entrega también su código fuente correspondiente y las instrucciones de compilación. Las versiones modificadas ofrecidas por red deben ofrecer su código fuente según la sección 13. Las dependencias conservan sus licencias; consulta también [NOTICE](NOTICE).
+Original FluPos code is licensed under **[GNU AGPL version 3 only](LICENSE)** (`AGPL-3.0-only`); see [NOTICE](NOTICE). Distribute the corresponding source with your APK and comply with section 13 when offering a modified version for network interaction. Dependencies and the separate printer project retain their own licenses. Session Guard carries its license in its own repository.

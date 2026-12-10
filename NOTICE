@@ -1,9 +1,12 @@
-FluPos and FluPos Session Guard
+FluPos Android application
 
 The original code in this project is licensed under the GNU Affero General
 Public License, version 3 only (SPDX-License-Identifier: AGPL-3.0-only).
 See LICENSE for the complete terms. This notice does not change the licenses
 of Flutter, Odoo, packages, fonts or other third-party components.
+
+FluPos Session Guard is maintained and licensed in its own sibling repository.
+Its server source is not included in this Flutter repository.
 
 When distributing an APK, provide its complete Corresponding Source, including
 the build instructions and modifications, under the same license. Preserve

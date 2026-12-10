@@ -45,3 +45,6 @@ app.*.map.json
 /android/app/profile
 /android/app/release
 /.tooling/
+
+# The Odoo addon is maintained in the sibling flu_pos_session_guard repository.
+/flu_pos_session_guard/

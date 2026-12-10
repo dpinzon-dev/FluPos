@@ -97,7 +97,7 @@ Regression tests persist real PNGs in SQLite, mount the sale screen and check pa
 
 ## Receipt buttons: November 29, 2026 (1.0.49)
 
-Print receipt and New order share the width, with minimum height 76, 28-pixel icons, 18-pixel text and a 12-pixel gap. Plus's Open drawer spans the width below at minimum height 64. Existing colours/actions remain. `test/widget_test.dart` checks 360 × 640 accessibility, placement before the receipt and manual Plus drawer dispatch.
+Print receipt and New order share the width, with minimum height 76, 28-pixel icons, 18-pixel text and a 12-pixel gap. Existing colours/actions remain. `test/widget_test.dart` checks 360 × 640 accessibility and placement before the receipt.
 
 ## Icon priority: November 29, 2026 (1.0.50)
 

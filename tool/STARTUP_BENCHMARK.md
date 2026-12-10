@@ -1,6 +1,6 @@
 # Startup measurements
 
-The tool runs `Register.open()` on Android using real SQLite and secure storage. Package `com.flupos.startupbench` is separate from FluPos/FluPos+. It checks its package before seeding data. It never uses a real Odoo server: a `127.0.0.1` stub delays identity by 400 ms and rejects synchronization writes.
+The tool runs `Register.open()` on Android using real SQLite and secure storage. Package `com.flupos.startupbench` is separate from FluPos. It checks its package before seeding data. It never uses a real Odoo server: a `127.0.0.1` stub delays identity by 400 ms and rejects synchronization writes.
 
 These are historical measurements. The documentation/repository reorganization did not run a new performance benchmark.
 
@@ -99,4 +99,4 @@ adb -s emulator-5554 shell am start -W -n com.flupos.startupbench/com.flupos.flu
 
 `Register(onStartupStage: ...)` records stage names/durations only. Debug/profile also emits `FluPos startup:` DevTools timeline events. The normal release APK does not collect these metrics.
 
-Build the distributable app again without `-I`/`-Ptarget`, and verify its FluPos/FluPos+ package before copying the APK into `dist`.
+Build the distributable app again without `-I`/`-Ptarget`, and verify its `com.flupos.flu_pos` package before copying the APK into `dist`.

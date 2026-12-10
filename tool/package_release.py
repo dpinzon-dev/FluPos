@@ -38,7 +38,7 @@ def validate_source(archive, prefix):
 
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument('--edition', choices=['normal', 'plus'], default='normal')
+    parser.add_argument('--edition', choices=['normal'], default='normal')
     parser.add_argument('--check-only', action='store_true',
                         help='Check source edition and inputs without creating archives.')
     args = parser.parse_args()
@@ -47,8 +47,8 @@ def main():
     if not match:
         raise ValueError('pubspec.yaml must declare version: x.y.z+build')
     version, build = match.groups()
-    brand = 'FluPos-Plus' if args.edition == 'plus' else 'FluPos'
-    package = 'com.flupos.flu_pos' + ('.plus' if args.edition == 'plus' else '')
+    brand = 'FluPos'
+    package = 'com.flupos.flu_pos'
     gradle = (ROOT/'android/app/build.gradle.kts').read_text(encoding='utf-8')
     app_id = re.search(r'applicationId\s*=\s*"([^"]+)"', gradle)
     if app_id is None or app_id.group(1) != package:

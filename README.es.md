@@ -2,11 +2,11 @@
 
 [English](README.md) | [Español](README.es.md)
 
-**Un punto de venta Android para Odoo 19, desarrollado con Flutter.** Consulta el catálogo, escanea productos, cobra y sigue trabajando con un catálogo local cuando se interrumpe la conexión.
+**Un punto de venta Android para Odoo 19, desarrollado con Flutter.** FluPos combina catálogo, escaneo de productos y cobros con almacenamiento local para trabajar cuando se interrumpe la conexión.
 
 ## Así se ve
 
-Estas capturas son de la app Android normal con un catálogo de demostración en inglés. Las ilustraciones y los datos de clientes son ficticios.
+Estas capturas son de la app Android FluPos con un catálogo de demostración en inglés. Las ilustraciones y los datos de clientes son ficticios.
 
 | Catálogo | Carrito | Pago combinado |
 | --- | --- | --- |
@@ -30,18 +30,11 @@ Estas capturas son de la app Android normal con un catálogo de demostración en
 - Historial local y remoto, reimpresión y devoluciones parciales en efectivo admitidas.
 - Idioma, tema, color principal, mano dominante, escáner y formato monetario configurables.
 
-## Ediciones
+## Impresión
 
-| | FluPos | FluPos+ |
-| --- | --- | --- |
-| Rama | `main` | `flupos-plus` |
-| Paquete Android | `com.flupos.flu_pos` | `com.flupos.flu_pos.plus` |
-| Impresión | Servicio Android o Bluetooth ESC/POS directo | Print Master de Odoo y su agente local |
-| Apertura de cajón mediante Print Master | No incluida | Botón manual y apertura opcional tras vender, desactivada inicialmente |
+FluPos imprime mediante el servicio de impresión Android o una impresora Bluetooth ESC/POS compatible. La impresión directa utiliza una impresora y un formato de papel guardados, sin diálogo intermedio. El ancho de papel inicial es 58 mm. Los recibos se imprimen únicamente cuando se solicita.
 
-Ambas ediciones pueden instalarse juntas. La normal no requiere Print Master. Plus imprime cuando se le solicita; la confirmación indica que Odoo aceptó el trabajo, no que ya salió el papel. Las facturas fiscales existentes utilizan la impresora de facturas y el flujo PDF del módulo.
-
-Para Plus, asigna una impresora activa de tipo **Recibo** a la caja en Print Master, dentro de la misma compañía, y configura el ancho del papel en la app. La app envía el recibo ESC/POS con el logo a la cola del agente. Para una factura fiscal existente, configura la impresora predeterminada de facturas y elige **Imprimir factura de Odoo** en el pedido; el servidor genera el PDF. En Windows, ese flujo del agente requiere una impresora del sistema y SumatraPDF. Consulta el estado del trabajo en Print Master.
+Identificador Android: `com.flupos.flu_pos`.
 
 ## Organización
 
@@ -58,9 +51,8 @@ La app no contiene, compila ni instala el módulo servidor. Instala **FluPos Ses
 ## Conexión
 
 1. Instala Punto de Venta de Odoo 19 y Session Guard en un alojamiento que admita módulos Python. Esta integración no corresponde a Odoo Online SaaS.
-2. Introduce la URL, elige una base detectada automáticamente e inicia sesión con tus credenciales de Odoo.
+2. Introduce la URL, elige una base detectada automáticamente e se inicia sesión con las credenciales de Odoo.
 3. Selecciona una caja y descarga el catálogo. Abre la sesión en Odoo antes de sincronizar normalmente.
-4. Para Plus, configura también Print Master, su agente y una impresora de recibos de la misma compañía asignada al punto de venta.
 
 La app obtiene la clave mediante el inicio de sesión de Odoo y guarda el acceso en el almacenamiento seguro de Android. Si vence, intenta renovarlo; si cambiaron las credenciales, vuelve al formulario. Los fallos de red conservan el acceso para reintentar. Usa HTTPS fuera de una red controlada de pruebas.
 
@@ -76,7 +68,7 @@ Comprueba **cero envíos pendientes en cada dispositivo antes de cerrar la caja*
 
 Se probaron COP, unidades y pesos, tarifas compatibles e impuestos porcentuales simples. Se bloquean lotes, series, combos, combinaciones fiscales no admitidas y posiciones fiscales incompatibles. Las devoluciones de ventas facturadas o con pagos digitales/combinados se gestionan en Odoo. Banco manual registra pagos ya recibidos externamente: la app no integra terminales de pago ni constituye un servicio de facturación electrónica DIAN.
 
-Bluetooth requiere una impresora ESC/POS compatible. El ancho inicial es 58 mm; ajusta el papel y los puntos según el modelo. El informe distingue las pruebas de software de las pruebas físicas aportadas por el usuario.
+Bluetooth requiere una impresora ESC/POS compatible. El ancho inicial es 58 mm; ajusta el papel y los puntos según el modelo. La compatibilidad debe comprobarse con el modelo de impresora previsto; el informe de aceptación detalla el alcance y los límites de las pruebas de software y hardware.
 
 ## Compilar
 
@@ -93,20 +85,18 @@ flutter build apk --release
 Configura la firma local en `android/key.properties`:
 
 ```properties
-storeFile=/ruta/segura/tu-clave.jks
-storePassword=TU_PASSWORD_ALMACEN
-keyAlias=TU_ALIAS
-keyPassword=TU_PASSWORD_CLAVE
+storeFile=/ruta/segura/clave-release.jks
+storePassword=PASSWORD_ALMACEN
+keyAlias=ALIAS_RELEASE
+keyPassword=PASSWORD_CLAVE
 ```
 
-No subas ese archivo, claves, credenciales ni bases del dispositivo a Git. Las actualizaciones necesitan el mismo paquete y firma. La compilación estándar incluye ARM32, ARM64 y x86-64.
+El archivo de firma, las claves, las credenciales y las bases del dispositivo deben permanecer fuera de Git. Las actualizaciones necesitan el mismo paquete y firma. La compilación estándar incluye ARM32, ARM64 y x86-64.
 
-Tras hacer commit, empaqueta la app y sus fuentes:
+El empaquetado de la app y sus fuentes requiere un repositorio limpio con los cambios guardados en Git:
 
 ```sh
-python tool/package_release.py --edition normal
-# En flupos-plus:
-python tool/package_release.py --edition plus
+python tool/package_release.py
 ```
 
 Los archivos quedan en `dist/`, ignorado por Git. Los ZIP de la app excluyen el módulo servidor; el guard se empaqueta desde su repositorio.
@@ -134,4 +124,4 @@ Validación: [historial de pruebas](TESTING.md), [aceptación real](docs/QA_ACCE
 
 ## Licencia
 
-El código propio de FluPos usa **[GNU AGPL versión 3 únicamente](LICENSE)** (`AGPL-3.0-only`); consulta [NOTICE](NOTICE). Entrega el código correspondiente con el APK y cumple la sección 13 cuando ofrezcas una versión modificada por red. Las dependencias y el proyecto independiente de impresión conservan sus licencias. El guard incluye la suya en su propio repositorio.
+El código propio de FluPos usa **[GNU AGPL versión 3 únicamente](LICENSE)** (`AGPL-3.0-only`); consulta [NOTICE](NOTICE). La distribución del APK debe incluir el código correspondiente; las versiones modificadas ofrecidas por red deben cumplir la sección 13. Las dependencias de terceros conservan sus licencias. El guard incluye la suya en su propio repositorio.

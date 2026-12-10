@@ -14,4 +14,4 @@ These images show the actual **FluPos normal Android app**, in English, with an 
 
 Captures use an isolated, read-only Medium Phone emulator and the signed normal APK 1.0.56 (57). Display density is adjusted for the catalogue and payment captures; the scanner uses the emulator's default density and a synthetic Code128 camera image. The documentation images are independent of the historical acceptance evidence in `docs/qa/evidence`. They do not certify physical camera, sound, vibration or printer hardware.
 
-When refreshing them, use demo data, choose English in Settings and capture the actual app. Keep filenames stable so links in both README languages continue working. Replacing a screenshot does not replace the acceptance checks.
+Screenshot updates require demo data, English selected in Settings and captures of the actual app. Stable filenames preserve links in both README languages. Replacing a screenshot does not replace the acceptance checks.

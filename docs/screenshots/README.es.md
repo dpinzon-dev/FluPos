@@ -14,4 +14,4 @@ Estas imágenes muestran la **app Android normal de FluPos**, en inglés, con un
 
 Se usa una copia de solo lectura del emulador Medium Phone y el APK normal firmado 1.0.56 (57). La densidad de pantalla se ajusta para las capturas del catálogo y del pago; el escáner utiliza la densidad predeterminada y una imagen de cámara con un Code128 ficticio. Estas imágenes son independientes de las evidencias históricas de `docs/qa/evidence` y no certifican hardware físico.
 
-Al renovarlas, utiliza datos ficticios, selecciona English en Configuración y captura la app real. Conserva los nombres de archivo para mantener los enlaces de ambos README. Una captura nueva no reemplaza las pruebas de aceptación.
+La renovación de las capturas requiere datos ficticios, el idioma English seleccionado en Configuración y la interfaz real de la app. Los nombres de archivo deben conservarse para mantener los enlaces de ambos README. Una captura nueva no reemplaza las pruebas de aceptación.

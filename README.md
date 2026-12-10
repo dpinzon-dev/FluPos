@@ -7,7 +7,7 @@ Punto de venta para Android. Usa una caja de Odoo 19 como origen del catálogo y
 Se usó Flutter estable 3.44.9 con Dart 3.12.2. Instala el SDK de Android mediante Android Studio y abre un emulador o conecta un teléfono Android.
 
 ```powershell
-cd D:\Proyectos\FluPos\flu_pos
+cd ruta\al\repositorio
 flutter pub get
 flutter analyze
 flutter test
@@ -23,7 +23,7 @@ Para distribuir FluPos en Android, compila en modo release con `flutter build ap
 
 1. Introduce la dirección de Odoo y espera la consulta automática. Selecciona una de las bases que publique Odoo.
 2. Introduce el usuario y la contraseña de Odoo. FluPos solicita una clave persistente si Odoo la ofrece para esa cuenta. En las demás cuentas elige la mayor duración que ofrezca Odoo. Guarda la clave y las credenciales cifradas en el almacenamiento seguro de Android para renovar el acceso automáticamente. Usa HTTPS para despliegues fuera de la red de pruebas.
-3. Elige un punto de venta de la lista. Puedes consultar una caja cerrada en FluPos. Abre su sesión desde el Punto de venta de Odoo para cobrar.
+3. Elige un punto de venta de la lista. Puedes consultar una caja cerrada en FluPos. Abre su sesión desde el Punto de venta de Odoo para sincronizar. Vender sin caja requiere aceptar la advertencia y conciliar después.
 4. Usa **Opciones de caja → Cambiar caja o iniciar sesión** para elegir otra caja o renovar el acceso con las mismas credenciales. Para cambiar de caja, sincroniza los pedidos pendientes y vacía el carrito. Cada caja conserva su propio historial.
 
 ## Vender desde el teléfono
@@ -46,11 +46,11 @@ La versión 19.0.1.1.1 del módulo también avisa cuando cambian los favoritos o
 
 Instala el módulo [FluPos Session Guard](flu_pos_session_guard/__manifest__.py) en cada base de Odoo 19 que vaya a recibir ventas de FluPos. Copia la carpeta `flu_pos_session_guard` a un directorio de `addons_path`, actualiza la lista de aplicaciones en Odoo e instala **FluPos Session Guard**. El módulo verifica la sesión dentro de la misma transacción que registra la venta. Mientras falte el módulo, FluPos conserva las ventas localmente y muestra un aviso de instalación.
 
-Cada venta conserva los precios e impuestos usados en el cobro. Si la caja cierra y Odoo confirma que el pedido nunca llegó, FluPos lo conserva como **Sin sincronizar · Solo local** y lo excluye de futuros reintentos. Antes de cerrar una caja, verifica que el teléfono indique cero pedidos pendientes. Durante una desconexión, FluPos usa el último estado de caja conocido.
+Cada venta conserva los precios e impuestos usados en el cobro. Si la caja cierra y Odoo confirma que el pedido nunca llegó, FluPos lo conserva **Por conciliar**. Puedes descartar su envío o autorizar su incorporación a la caja actual con la fecha de sincronización. Una venta realizada sabiendo que no había caja conserva su hora de compra únicamente si se autoriza el mismo día calendario. Los descartes permanecen locales y quedan excluidos de los reintentos y avisos de conciliación. Antes de cerrar una caja, verifica que el teléfono indique cero pedidos pendientes. Durante una desconexión, FluPos usa el último estado de caja conocido.
 
 En **Configuración → Hora de consulta de caja**, elige desde cuándo Android debe comprobar en segundo plano si Odoo abrió una nueva sesión. La hora inicial es 8:00 a. m. de Colombia. Android puede demorar la comprobación según la conexión y la batería. FluPos verifica la sesión también al abrir o volver a la app. La apertura de caja se hace en Odoo y los pedidos conservan la sesión en que se vendieron.
 
-El alcance probado es una caja activa a la vez, venta por unidades, una tarifa predeterminada en la moneda de la caja e impuestos porcentuales simples. Los productos con lotes, series, combos o impuestos compuestos quedan deshabilitados. Los clientes con otra tarifa o posición fiscal quedan deshabilitados. En **Pedidos de Odoo → Reembolsar en efectivo** puedes seleccionar las cantidades por producto de una venta en efectivo. Las devoluciones de pedidos facturados, con pagos digitales o mixtos se gestionan en Odoo.
+El alcance probado es una caja seleccionada a la vez, venta por unidades o peso, tarifas configuradas en la moneda de la caja e impuestos porcentuales simples. Los cambios manuales de precio, tarifa y descuento respetan los permisos y ajustes de Odoo. Los productos con lotes, series, combos o impuestos compuestos quedan deshabilitados. Los clientes con otra tarifa o posición fiscal quedan deshabilitados. En **Pedidos de Odoo → Reembolsar en efectivo** puedes seleccionar las cantidades por producto de una venta en efectivo. Las devoluciones de pedidos facturados, con pagos digitales o mixtos se gestionan en Odoo.
 
 La referencia para el flujo móvil fue la pantalla de productos de la rama oficial. [Pantalla de productos](https://github.com/odoo/odoo/blob/saas-19.1/addons/point_of_sale/static/src/app/screens/product_screen/product_screen.xml)
 
@@ -61,7 +61,7 @@ La integración usa el pedido nativo y JSON-2. [Rama saas-19.1](https://github.c
 
 ## Escanear, imprimir y configurar
 
-- Abre **Escanear código** en Productos y concede acceso a la cámara. El escáner usa el código de barras del catálogo guardado. Aparta el código y vuelve a presentarlo para contar otra unidad.
+- Abre **Escanear código** en Productos y concede acceso a la cámara. El escáner usa el código de barras del catálogo guardado. En el modo predeterminado pulsa **Escanear** para leer un solo código; pulsa de nuevo para añadir otra unidad. El modo de lectura y su duración se configuran en Ajustes.
 - El escáner también está en el Carrito. Arrastra el marco y usa el deslizador para elegir el tamaño de la zona de lectura. El tamaño queda guardado en el dispositivo.
 - Después del cobro, **Imprimir recibo** abre el cuadro de impresión de Android. Puedes usar una impresora disponible para Android o guardar un PDF.
 - Para imprimir sin diálogo, vincula una impresora térmica ESC/POS con Bluetooth clásico en Android y actívala en **Configuración → Impresión directa**. El rollo predeterminado es de 58 mm. Ajusta el ancho en puntos si tu modelo tiene un ancho imprimible diferente.

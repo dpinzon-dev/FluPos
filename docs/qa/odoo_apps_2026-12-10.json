@@ -1,0 +1,843 @@
+{
+  "dates": [
+    "2026-12-09",
+    "2026-12-10"
+  ],
+  "database": "flupos_apps_qa_20261209_mxgery6i",
+  "odoo": "19.0-20260825",
+  "apk": "FluPos 1.0.56 (57)",
+  "guard": "19.0.1.1.2 AGPL-3",
+  "unit_widget_tests": 170,
+  "analysis": "No issues found",
+  "checks": [
+    {
+      "id": "APK-I01",
+      "section": "Instalación y conexión",
+      "apk": "FluPos 1.0.55 (56)",
+      "steps": "Desinstalar solo la edición normal en emulator-5560 e instalar dist/FluPos-1.0.55.apk; abrir la actividad principal.",
+      "expected": "Instala y abre FluPos normal sin errores.",
+      "actual": "Instalación Success; com.flupos.flu_pos; versionName 1.0.55, versionCode 56; pantalla de conexión FluPos.",
+      "status": "PASS",
+      "layer": "APK Android",
+      "evidence": []
+    },
+    {
+      "id": "APK-I03a",
+      "section": "Instalación y conexión",
+      "apk": "FluPos 1.0.55 (56)",
+      "steps": "Introducir http://192.0.2.1:8069 en URL de Odoo y esperar la consulta automática.",
+      "expected": "Aviso claro, formulario editable y opción de reintento.",
+      "actual": "No se pudo consultar las bases. Revisa la URL e inténtalo de nuevo.; botón Volver a consultar; URL permanece editable.",
+      "status": "PASS",
+      "layer": "APK Android",
+      "evidence": [
+        "01-unreachable-server.png"
+      ]
+    },
+    {
+      "id": "APK-I03b",
+      "section": "Instalación y conexión",
+      "apk": "FluPos 1.0.55 (56)",
+      "steps": "Seleccionar la base nueva, introducir el usuario sintético y una contraseña incorrecta; pulsar Iniciar sesión.",
+      "expected": "Rechazo claro y formulario editable.",
+      "actual": "Odoo rechazó el inicio de sesión. Revisa la base y tus credenciales.; formulario queda editable.",
+      "status": "PASS",
+      "layer": "APK Android",
+      "evidence": []
+    },
+    {
+      "id": "APK-A01",
+      "section": "Validación del paquete",
+      "apk": "FluPos 1.0.55 (56)",
+      "steps": "Ejecutar flutter test --no-pub y dart analyze --fatal-infos lib test tool en main.",
+      "expected": "Suite y análisis sin errores.",
+      "actual": "168 pruebas aprobadas; No issues found.",
+      "status": "PASS",
+      "layer": "Automatizado local",
+      "evidence": []
+    },
+    {
+      "id": "APK-G01",
+      "section": "Sesiones y guard",
+      "apk": "FluPos 1.0.55 (56)",
+      "steps": "Ejecutar Odoo.send con una venta válida antes de instalar Session Guard.",
+      "expected": "Debe avisar que falta el guard y no crear la venta en Odoo.",
+      "actual": "Cliente Dart devolvió SessionGuardRequired y Odoo no contiene ese UUID.",
+      "status": "PASS",
+      "layer": "Cliente Dart real + Odoo real",
+      "evidence": []
+    },
+    {
+      "id": "APK-C01",
+      "section": "Catálogo y carrito",
+      "apk": "FluPos 1.0.55 (56)",
+      "steps": "Descargar catálogo real de QA Caja A y cotizar una Leche de precio 1000 con IVA 19%.",
+      "expected": "Categorías/imágenes y total 1190 correctos.",
+      "actual": "5 productos, subcategorías y miniatura presente; IVA 190, total 1190.",
+      "status": "PASS",
+      "layer": "Cliente Dart real + Odoo real",
+      "evidence": []
+    },
+    {
+      "id": "APK-I02",
+      "section": "Instalación y conexión",
+      "apk": "FluPos 1.0.55 (56)",
+      "steps": "Seleccionar la base nueva, iniciar sesión con credenciales válidas y abrir el selector de puntos de venta.",
+      "expected": "Acceso válido y dos cajas seleccionables.",
+      "actual": "Selector muestra QA Caja A y QA Caja B, ambas con sesión disponible.",
+      "status": "PASS",
+      "layer": "APK Android",
+      "evidence": []
+    },
+    {
+      "id": "APK-C03",
+      "section": "Catálogo y carrito",
+      "apk": "FluPos 1.0.55 (56)",
+      "steps": "En el APK abrir QA Alimentos y después QA Lacteos.",
+      "expected": "Dos niveles de subcategorías visibles en líneas separadas.",
+      "actual": "QA Lacteos y su subgrupo QA Quesos aparecen en líneas separadas bajo QA Alimentos.",
+      "status": "PASS",
+      "layer": "APK Android",
+      "evidence": [
+        "05-nested-categories.png"
+      ]
+    },
+    {
+      "id": "APK-C05",
+      "section": "Catálogo y carrito",
+      "apk": "FluPos 1.0.55 (56)",
+      "steps": "Agregar QA Arroz, forzar cierre con am force-stop, abrir de nuevo y entrar en Ver carrito.",
+      "expected": "Recuperar cuenta, catálogo y carrito abierto.",
+      "actual": "QA Caja A restaurada sin pedir credenciales; QA Arroz ×1 por COP 5000 permanece en carrito.",
+      "status": "PASS",
+      "layer": "APK Android",
+      "evidence": [
+        "06-cart-after-restart.png"
+      ]
+    },
+    {
+      "id": "APK-C04",
+      "section": "Catálogo y carrito",
+      "apk": "FluPos 1.0.55 (56)",
+      "steps": "En carrito pulsar +, después -, e intentar eliminar el producto y cancelar.",
+      "expected": "Totales actualizados, mínimo 1 y confirmación antes de borrar.",
+      "actual": "Arroz pasó de ×1/5000 a ×2/10000 y volvió a ×1/5000; - desactivado en 1; diálogo de eliminación con Cancelar/Eliminar y cancelación conserva la línea.",
+      "status": "PASS",
+      "layer": "APK Android",
+      "evidence": []
+    },
+    {
+      "id": "APK-P00",
+      "section": "Independencia de Print Master",
+      "apk": "FluPos 1.0.55 (56)",
+      "steps": "Comprobar estados de módulos y usar el APK normal para conectar, descargar catálogo y cobrar.",
+      "expected": "Funciona sin Print Master ni agente.",
+      "actual": "ll_print_platform permanece uninstalled; catálogo y venta local funcionan; búsqueda estática de Print Master/ll_print_platform en lib, Android, test y README de main sin coincidencias.",
+      "status": "PASS",
+      "layer": "APK Android",
+      "evidence": []
+    },
+    {
+      "id": "APK-P01",
+      "section": "Independencia de Print Master",
+      "apk": "FluPos 1.0.55 (56)",
+      "steps": "Abrir recibo local y pulsar Imprimir recibo con impresión directa desactivada.",
+      "expected": "Abre el servicio de impresión de Android sin crear otra venta.",
+      "actual": "Android muestra Save as PDF, Page 1 of 1 y Cancel; no se usa Print Master.",
+      "status": "PASS",
+      "layer": "APK Android",
+      "evidence": [
+        "10-android-print-without-print-master.png"
+      ]
+    },
+    {
+      "id": "APK-G03",
+      "section": "Sesiones y guard",
+      "apk": "FluPos 1.0.55 (56)",
+      "steps": "Respaldar guard anterior, copiar 19.0.1.1.1 e instalarlo por CLI exclusivamente en la base nueva.",
+      "expected": "El guard se instala sin Print Master.",
+      "actual": "Instalación CLI completada; servicio de pruebas reiniciado; respaldo /var/backups/flupos_guard_qa_20261209_1796840153.tar.gz.",
+      "status": "PASS",
+      "layer": "Servidor Odoo real",
+      "evidence": []
+    },
+    {
+      "id": "APK-R01",
+      "section": "Sin conexión y recuperación",
+      "apk": "FluPos 1.0.55 (56)",
+      "steps": "Activar modo avión, deshabilitar WiFi/datos, reiniciar el emulador y abrir FluPos.",
+      "expected": "Conservar cuenta, catálogo, carrito y venta pendiente sin exigir red.",
+      "actual": "Modo avión sigue en 1 tras reinicio; catálogo visible; Leche ×1 por COP1190 en carrito; venta Arroz C1-20261209-181059-1 sigue pendiente.",
+      "status": "PASS",
+      "layer": "APK Android",
+      "evidence": [
+        "12-offline-cart-after-reboot.png",
+        "13-offline-pending-after-reboot.png"
+      ]
+    },
+    {
+      "id": "APK-R02",
+      "section": "Sin conexión y recuperación",
+      "apk": "FluPos 1.0.55 (56)",
+      "steps": "Tras reiniciar sin red, cobrar Leche por COP1190 en modo avión y abrir Pedidos.",
+      "expected": "Permite vender offline y conserva ambos pendientes.",
+      "actual": "Pago confirmado de Leche por 1190; historial muestra dos tickets pendientes: Arroz 5000 y Leche1190.",
+      "status": "PASS",
+      "layer": "APK Android",
+      "evidence": [
+        "14-offline-sale-confirmed.png",
+        "15-two-offline-pending.png"
+      ]
+    },
+    {
+      "id": "APK-R03",
+      "section": "Sin conexión y recuperación",
+      "apk": "FluPos 1.0.55 (56)",
+      "steps": "Recuperar WiFi y datos después de reiniciar en modo avión y confirmar dos pendientes; repetir Sincronizar.",
+      "expected": "Cada venta llega una sola vez con su fecha y sesión original.",
+      "actual": "Pedidos 9 y 10: importes 5000 y 1190; fechas originales 18:10:59 y 18:17:37 UTC; ambos en sesión 1; contador móvil 0.",
+      "status": "PASS",
+      "layer": "APK Android + Odoo real",
+      "evidence": [
+        "16-online-after-offline-sync.png"
+      ]
+    },
+    {
+      "id": "APK-R04",
+      "section": "Recuperación",
+      "apk": "FluPos 1.0.55 (56)",
+      "steps": "Confirmar venta; proxy envía a Odoo y corta respuesta después del commit; reiniciar app; reconectar y sincronizar.",
+      "expected": "Venta recuperada, un solo UUID, sin pérdida ni duplicado.",
+      "actual": "[{\"id\":11,\"uuid\":\"6c74bccc-6638-4580-a106-6bd601ccef86\",\"session_id\":[1,\"QA Caja A/00001\"],\"config_id\":[1,\"QA Caja A\"],\"date_order\":\"2026-12-09 18:33:44\",\"amount_total\":5000}]",
+      "status": "PASS",
+      "layer": "APK Android + proxy de fallos",
+      "evidence": [
+        "18-lost-ack-sale.png"
+      ]
+    },
+    {
+      "id": "APK-C05",
+      "section": "Catálogo y clientes",
+      "apk": "FluPos 1.0.55 (56)",
+      "steps": "Actualizar catálogo; seleccionar cliente con posición fiscal no admitida.",
+      "expected": "Cliente deshabilitado con motivo legible.",
+      "actual": "QA Cliente Incompatible deshabilitado: FluPos no puede aplicar la posición fiscal de este cliente.",
+      "status": "PASS",
+      "layer": "APK Android",
+      "evidence": [
+        "19-incompatible-customer-blocked.png"
+      ]
+    },
+    {
+      "id": "APK-G03",
+      "section": "Sesiones y guard",
+      "apk": "FluPos 1.0.55 (56)",
+      "steps": "Respaldar y desplegar guard 19.0.1.1.2; actualizar solo la base QA por CLI; consultar módulo.",
+      "expected": "Actualiza sin error y declara AGPL-3; impresión independiente permanece sin instalar.",
+      "actual": "Guard instalado 19.0.1.1.2 AGPL-3; ll_print_platform uninstalled; servicio reiniciado correctamente.",
+      "status": "PASS",
+      "layer": "Odoo real + SSH",
+      "evidence": []
+    },
+    {
+      "id": "APK-U01",
+      "section": "Actualización del APK",
+      "apk": "FluPos 1.0.56 (57)",
+      "steps": "Con 1 venta pendiente, 3 sincronizadas, carrito Leche 1190 y símbolo $ configurado, instalar -r FluPos 1.0.56 firmado y abrir.",
+      "expected": "Conservar cuenta, ajustes, carrito, historial y pendiente sin reiniciar datos.",
+      "actual": "Instalación Success, versionName 1.0.56 code57; carrito Leche 1190 y símbolo $ conservados; mismos 4 tickets, uno pendiente.",
+      "status": "PASS",
+      "layer": "APK Android",
+      "evidence": [
+        "20-before-upgrade-cart.png",
+        "22-upgrade-retains-pending-history.png"
+      ]
+    },
+    {
+      "id": "APK-S06",
+      "section": "Sesiones y conciliación",
+      "apk": "FluPos 1.0.56 (57)",
+      "steps": "Cerrar caja mientras el APK conserva venta offline; abrir sesión nueva; desplegar ticket y aceptar Agregar a la caja actual.",
+      "expected": "No envío silencioso; autorización explícita y fecha de sincronización.",
+      "actual": "Ticket C1-20261209-133959-4 terminó como pedido 20 en sesión 7, date_order 2026-12-09 18:47:24 UTC; fecha original local 18:39:59; diálogo advirtió la nueva fecha.",
+      "status": "PASS",
+      "layer": "APK Android + Odoo real",
+      "evidence": [
+        "23-old-session-reconciliation.png",
+        "25-reconciliation-approval.png"
+      ]
+    },
+    {
+      "id": "APK-S07",
+      "section": "Sesiones y conciliación",
+      "apk": "FluPos 1.0.56 (57)",
+      "steps": "Con caja cerrada y carrito Leche1190, pulsar Cobrar, aceptar Continuar al cobro y confirmar.",
+      "expected": "Advertir antes de vender y retener venta por conciliar.",
+      "actual": "Venta guardada local C1-20261209-134806-5; advertencia explícita; todavía ausente de Odoo antes de autorizar.",
+      "status": "PASS",
+      "layer": "APK Android",
+      "evidence": [
+        "24-without-session-warning.png"
+      ]
+    },
+    {
+      "id": "APK-S08",
+      "section": "Sesiones y conciliación",
+      "apk": "FluPos 1.0.56 (57)",
+      "steps": "Abrir sesión8 y autorizar el ticket sin caja del mismo día.",
+      "expected": "Conservar hora de compra y usar nueva sesión con autorización.",
+      "actual": "Un pedido de COP1190, sesión8 y date_order 2026-12-09 18:48:06 UTC, igual a la compra.",
+      "status": "PASS",
+      "layer": "APK Android + Odoo real",
+      "evidence": [
+        "26-without-session-reconciliation.png"
+      ]
+    },
+    {
+      "id": "APK-H05",
+      "section": "Historial y devoluciones",
+      "apk": "FluPos 1.0.56 (57)",
+      "steps": "Abrir pedido2 en Pedidos de Odoo, Reembolsar en efectivo; seleccionar una de las dos unidades disponibles de Arroz y cero Leche; confirmar.",
+      "expected": "Pantalla completa con cantidades originales/disponibles, devolución solo de las unidades elegidas.",
+      "actual": "APK muestra original3, disponible2; Odoo registra pedido22, sesión8, una línea Arroz qty-1, total-5000, referencia a línea original2.",
+      "status": "PASS",
+      "layer": "APK Android + Odoo real",
+      "evidence": [
+        "27-partial-refund-screen.png"
+      ]
+    },
+    {
+      "id": "APK-I04",
+      "section": "Instalación y conexión",
+      "apk": "FluPos 1.0.56 (57)",
+      "steps": "Vencer en el servidor únicamente la clave móvil sintética3 y esperar una consulta del APK.",
+      "expected": "Renovar acceso con credenciales seguras sin enviar al formulario.",
+      "actual": "Clave3 vencida; APK creó clave11 FluPos Android sin vencimiento y mantuvo la sesión y datos.",
+      "status": "PASS",
+      "layer": "APK Android + Odoo real",
+      "evidence": []
+    },
+    {
+      "id": "APK-P03",
+      "section": "Impresión",
+      "apk": "FluPos 1.0.56 (57)",
+      "steps": "Configuración, Impresión directa; denegar permiso de dispositivos cercanos.",
+      "expected": "Aviso legible y conservación de los tickets.",
+      "actual": "Permite el acceso a dispositivos cercanos.; sin excepción; no borra ventas.",
+      "status": "PASS",
+      "layer": "APK Android",
+      "evidence": [
+        "28-bluetooth-permission-denied.png"
+      ]
+    },
+    {
+      "id": "APK-QA-FINAL-UNIT",
+      "section": "Validación del paquete",
+      "apk": "FluPos 1.0.56 (57)",
+      "steps": "flutter test --no-pub --reporter expanded y dart analyze --fatal-infos lib test tool sobre el código final.",
+      "expected": "Suite y análisis sin errores.",
+      "actual": "168 pruebas aprobadas en 48 segundos; No issues found.",
+      "status": "PASS",
+      "layer": "Automatizado local",
+      "evidence": []
+    },
+    {
+      "id": "APK-H07",
+      "section": "Aislamiento",
+      "apk": "FluPos 1.0.56 (57)",
+      "steps": "Crear venta local en caja A, reautenticar y elegir caja B; abrir Pedidos y Carrito.",
+      "expected": "La caja B no mezcla ventas ni carrito de A.",
+      "actual": "QA Caja B muestra Todavía no hay ventas y Envíos pendientes (0); carrito vacío. El ticket 260-1-000023 sigue en caja A, sesión8.",
+      "status": "PASS",
+      "layer": "APK Android + Odoo real",
+      "evidence": [
+        "29-box-b-local-history-empty.png"
+      ]
+    },
+    {
+      "id": "APK-I05",
+      "section": "Instalación y conexión",
+      "apk": "FluPos 1.0.56 (57)",
+      "steps": "Confirmar Cerrar sesión y forzar cierre/reapertura del APK.",
+      "expected": "Eliminar acceso guardado y exigir autenticación.",
+      "actual": "Formulario vacío de URL, usuario y contraseña; Iniciar sesión deshabilitado al reabrir; claves móviles creadas hoy revocadas.",
+      "status": "PASS",
+      "layer": "APK Android + Odoo real",
+      "evidence": [
+        "30-logged-out-reopened.png"
+      ]
+    },
+    {
+      "id": "APK-C06",
+      "section": "Actualización de catálogo",
+      "apk": "FluPos 1.0.56 (57)",
+      "steps": "Con cajero limitado conectado, ajustar stock de Arroz28→33 desde inventario en Odoo sin actualizar catálogo manualmente.",
+      "expected": "Aviso incremental y stock actualizado en el APK.",
+      "actual": "flupos_catalog_changes devolvió stock:[2], full:false; el APK pasó a Stock33 sin recarga manual.",
+      "status": "PASS",
+      "layer": "APK Android + Odoo real",
+      "evidence": []
+    },
+    {
+      "id": "APK-I06",
+      "section": "Instalación y permisos",
+      "apk": "FluPos 1.0.56 (57)",
+      "steps": "Iniciar sesión como qa.cashier@example.invalid con empleado mínimo en caja A y abrir catálogo/carrito.",
+      "expected": "Catálogo utilizable; controles de descuento/tarifa/precio restringidos.",
+      "actual": "Catálogo descarga; carrito Arroz5000; sin selector de tarifa ni botón Descuento para rol mínimo; acceso a venta normal conservado.",
+      "status": "PASS",
+      "layer": "APK Android",
+      "evidence": [
+        "31-limited-cashier-cart.png"
+      ]
+    },
+    {
+      "id": "APK-C07",
+      "section": "Escáner nativo",
+      "apk": "FluPos 1.0.56 (57)",
+      "steps": "Cámara imagefile con QR7700000000042; leer fuera del marco y luego dentro; dejar imagen visible; pulsar Escanear otra vez.",
+      "expected": "Solo añade dentro del marco, una vez por pulsación, con producto/cantidad/precio correctos.",
+      "actual": "Fuera del marco no agregó; dentro agregó QA Solo Escaner×1 a COP2500, fuera del catálogo visible; otra pulsación produjo ×2, total5000 y pausa automática.",
+      "status": "PASS",
+      "layer": "APK Android + cámara virtual y decodificador nativo",
+      "evidence": [
+        "34-scanner-framed-qr.png",
+        "37-scanner-final-framing.png",
+        "38-scanner-intentional-repeat.png"
+      ]
+    },
+    {
+      "id": "APK-C08",
+      "section": "Escáner nativo",
+      "apk": "FluPos 1.0.56 (57)",
+      "steps": "Con producto escaneado×2, presentar QR9999999999999 y activar lectura.",
+      "expected": "Avisar código desconocido sin alterar carrito.",
+      "actual": "Código sin producto: 9999999999999; después sigue QA Solo Escaner×2 y total5000; carrito completo sigue COP10000.",
+      "status": "PASS",
+      "layer": "APK Android + cámara virtual y Odoo real",
+      "evidence": []
+    },
+    {
+      "id": "APK-V07",
+      "section": "Ventas y pagos",
+      "apk": "FluPos 1.0.56 (57)",
+      "steps": "Con cajero mínimo, cobrar Arroz1 y producto escaneado2 con efectivo6000 y banco manual4000.",
+      "expected": "Una venta10000, dos pagos correctos y creador cajero.",
+      "actual": "Pedido24, sesión8, caja1/empresa1, create_uid5; efectivo6000 y banco4000; una sola venta.",
+      "status": "PASS",
+      "layer": "APK Android + Odoo real",
+      "evidence": [
+        "43-mixed-payment-en.png"
+      ]
+    },
+    {
+      "id": "APK-P04",
+      "section": "Impresión",
+      "apk": "FluPos 1.0.56 (57)",
+      "steps": "En widgets, provocar PlatformException bluetooth_permission y print_error al imprimir; reintentar con canal nativo simulado recuperado.",
+      "expected": "Aviso claro, mismo pedido guardado y reintento exitoso.",
+      "actual": "Dos pruebas aprobadas; JSON del pedido intacto tras fallo y reintento; segundo intento envía el recibo sin crear otra venta.",
+      "status": "PASS",
+      "layer": "Widgets con canal nativo simulado",
+      "evidence": []
+    },
+    {
+      "id": "APK-G04",
+      "section": "Validación del módulo público",
+      "apk": "FluPos 1.0.56 (57)",
+      "steps": "Empaquetar guard final con licencia, icono, HTML y capturas inglesas; actualizar base QA y leer descripción HTML/icono desde Odoo.",
+      "expected": "Actualiza y sirve la ficha final sin errores.",
+      "actual": "Guard19.0.1.1.2 instalado; HTML final con catálogo/pagos y recurso PNG servido correctamente; respaldo previo realizado.",
+      "status": "PASS",
+      "layer": "Odoo real + SSH",
+      "evidence": []
+    },
+    {
+      "id": "APK-QA-FINAL-170",
+      "section": "Validación del paquete",
+      "apk": "FluPos 1.0.56 (57)",
+      "steps": "Ejecutar suite completa tras añadir los fallos de impresión y analizar lib/test/tool.",
+      "expected": "Sin fallos ni avisos del analizador.",
+      "actual": "170 pruebas aprobadas en 64 segundos; No issues found.",
+      "status": "PASS",
+      "layer": "Automatizado local",
+      "evidence": []
+    },
+    {
+      "id": "APK-C09",
+      "section": "Escáner nativo",
+      "apk": "FluPos 1.0.56 (57)",
+      "steps": "Generar Code128 a180px sin reducción posterior, ampliar marco97% y activar lectura en orden nueva.",
+      "expected": "Reconocer producto correcto y añadir una sola unidad.",
+      "actual": "QA Solo Escaner×1, COP2500, lectura pausada tras añadir. El intento previo con imagen reducida no decodificaba; al preservar barras pasó el lector nativo.",
+      "status": "PASS",
+      "layer": "APK Android + cámara virtual y decodificador nativo",
+      "evidence": [
+        "44-code128-full-resolution.png"
+      ]
+    },
+    {
+      "id": "APK-H08",
+      "section": "Aislamiento entre cuentas",
+      "apk": "FluPos 1.0.56 (57)",
+      "steps": "En la misma instalación, guardar venta24 como cajero5; cerrar sesión y conectar administrador2 a la misma caja A.",
+      "expected": "No mostrar el historial local de la otra cuenta.",
+      "actual": "Cajero: ticket260-1-000024 sincronizado. Administrador: There are no sales yet, pendientes0; catálogo de la caja correcta y carrito vacío.",
+      "status": "PASS",
+      "layer": "APK Android",
+      "evidence": [
+        "45-limited-account-local-history.png",
+        "46-admin-account-local-history-separated.png"
+      ]
+    },
+    {
+      "id": "LIVE-before_guard-C01",
+      "expected": "Catálogo de la caja, con imágenes, categorías e IVA coherentes.",
+      "actual": "Caja 1; sesión 1; 5 productos; IVA de Leche: COP 190, total 1190.",
+      "status": "PASS",
+      "layer": "Cliente Dart real + Odoo real",
+      "section": "Cliente Dart contra Odoo real",
+      "apk": "FluPos normal 1.0.55/1.0.56; cliente Dart real, sin APK en este caso",
+      "steps": "Ejecutar la fase before_guard del comprobador; Catálogo de la caja, con imágenes, categorías e IVA coherentes.",
+      "evidence": []
+    },
+    {
+      "id": "LIVE-before_guard-C02",
+      "expected": "El producto fuera de POS solo se obtiene por código; los lotes quedan bloqueados.",
+      "actual": "Código resuelve QA Solo Escaner fuera del catálogo; producto con lote marcado no compatible.",
+      "status": "PASS",
+      "layer": "Cliente Dart real + Odoo real",
+      "section": "Cliente Dart contra Odoo real",
+      "apk": "FluPos normal 1.0.55/1.0.56; cliente Dart real, sin APK en este caso",
+      "steps": "Ejecutar la fase before_guard del comprobador; El producto fuera de POS solo se obtiene por código; los lotes quedan bloqueados.",
+      "evidence": []
+    },
+    {
+      "id": "LIVE-before_guard-G01",
+      "expected": "Sin el guard, no se crea una venta y el cliente pide instalarlo.",
+      "actual": "SessionGuardRequired; UUID conservado en evidencia local; cero pedidos en Odoo.",
+      "status": "PASS",
+      "layer": "Cliente Dart real + Odoo real",
+      "section": "Cliente Dart contra Odoo real",
+      "apk": "FluPos normal 1.0.55/1.0.56; cliente Dart real, sin APK en este caso",
+      "steps": "Ejecutar la fase before_guard del comprobador; Sin el guard, no se crea una venta y el cliente pide instalarlo.",
+      "evidence": []
+    },
+    {
+      "id": "LIVE-core-C01",
+      "expected": "Catálogo de la caja, con imágenes, categorías e IVA coherentes.",
+      "actual": "Caja 1; sesión 1; 5 productos; IVA de Leche: COP 190, total 1190.",
+      "status": "PASS",
+      "layer": "Cliente Dart real + Odoo real",
+      "section": "Cliente Dart contra Odoo real",
+      "apk": "FluPos normal 1.0.55/1.0.56; cliente Dart real, sin APK en este caso",
+      "steps": "Ejecutar la fase core del comprobador; Catálogo de la caja, con imágenes, categorías e IVA coherentes.",
+      "evidence": []
+    },
+    {
+      "id": "LIVE-core-C02",
+      "expected": "El producto fuera de POS solo se obtiene por código; los lotes quedan bloqueados.",
+      "actual": "Código resuelve QA Solo Escaner fuera del catálogo; producto con lote marcado no compatible.",
+      "status": "PASS",
+      "layer": "Cliente Dart real + Odoo real",
+      "section": "Cliente Dart contra Odoo real",
+      "apk": "FluPos normal 1.0.55/1.0.56; cliente Dart real, sin APK en este caso",
+      "steps": "Ejecutar la fase core del comprobador; El producto fuera de POS solo se obtiene por código; los lotes quedan bloqueados.",
+      "evidence": []
+    },
+    {
+      "id": "LIVE-core-G02",
+      "expected": "Instalar el guard permite reenviar el mismo pedido válido sin duplicarlo.",
+      "actual": "Pedido 1 260-1-000001; reenvío devuelve el mismo UUID, una sola venta.",
+      "status": "PASS",
+      "layer": "Cliente Dart real + Odoo real",
+      "section": "Cliente Dart contra Odoo real",
+      "apk": "FluPos normal 1.0.55/1.0.56; cliente Dart real, sin APK en este caso",
+      "steps": "Ejecutar la fase core del comprobador; Instalar el guard permite reenviar el mismo pedido válido sin duplicarlo.",
+      "evidence": []
+    },
+    {
+      "id": "LIVE-core-V01-efectivo-exacto",
+      "expected": "Una venta pagada; mismos importes, fecha, cliente, líneas, caja, sesión y métodos que el cliente.",
+      "actual": "Pedido 2 260-1-000002; total 16190.0; impuesto 190.0; cambio 0.0; UUID único tras reintento.",
+      "status": "PASS",
+      "layer": "Cliente Dart real + Odoo real",
+      "section": "Cliente Dart contra Odoo real",
+      "apk": "FluPos normal 1.0.55/1.0.56; cliente Dart real, sin APK en este caso",
+      "steps": "Ejecutar la fase core del comprobador; Una venta pagada; mismos importes, fecha, cliente, líneas, caja, sesión y métodos que el cliente.",
+      "evidence": []
+    },
+    {
+      "id": "LIVE-core-V02-efectivo-cambio",
+      "expected": "Una venta pagada; mismos importes, fecha, cliente, líneas, caja, sesión y métodos que el cliente.",
+      "actual": "Pedido 3 260-1-000003; total 5000.0; impuesto 0.0; cambio 5000.0; UUID único tras reintento.",
+      "status": "PASS",
+      "layer": "Cliente Dart real + Odoo real",
+      "section": "Cliente Dart contra Odoo real",
+      "apk": "FluPos normal 1.0.55/1.0.56; cliente Dart real, sin APK en este caso",
+      "steps": "Ejecutar la fase core del comprobador; Una venta pagada; mismos importes, fecha, cliente, líneas, caja, sesión y métodos que el cliente.",
+      "evidence": []
+    },
+    {
+      "id": "LIVE-core-V03-banco-manual",
+      "expected": "Una venta pagada; mismos importes, fecha, cliente, líneas, caja, sesión y métodos que el cliente.",
+      "actual": "Pedido 4 260-1-000004; total 5000.0; impuesto 0.0; cambio 0.0; UUID único tras reintento.",
+      "status": "PASS",
+      "layer": "Cliente Dart real + Odoo real",
+      "section": "Cliente Dart contra Odoo real",
+      "apk": "FluPos normal 1.0.55/1.0.56; cliente Dart real, sin APK en este caso",
+      "steps": "Ejecutar la fase core del comprobador; Una venta pagada; mismos importes, fecha, cliente, líneas, caja, sesión y métodos que el cliente.",
+      "evidence": []
+    },
+    {
+      "id": "LIVE-core-V04-pago-mixto",
+      "expected": "Una venta pagada; mismos importes, fecha, cliente, líneas, caja, sesión y métodos que el cliente.",
+      "actual": "Pedido 5 260-1-000005; total 5000.0; impuesto 0.0; cambio 1000.0; UUID único tras reintento.",
+      "status": "PASS",
+      "layer": "Cliente Dart real + Odoo real",
+      "section": "Cliente Dart contra Odoo real",
+      "apk": "FluPos normal 1.0.55/1.0.56; cliente Dart real, sin APK en este caso",
+      "steps": "Ejecutar la fase core del comprobador; Una venta pagada; mismos importes, fecha, cliente, líneas, caja, sesión y métodos que el cliente.",
+      "evidence": []
+    },
+    {
+      "id": "LIVE-core-V05-precio-manual",
+      "expected": "Una venta pagada; mismos importes, fecha, cliente, líneas, caja, sesión y métodos que el cliente.",
+      "actual": "Pedido 6 260-1-000006; total 4200.0; impuesto 0.0; cambio 0.0; UUID único tras reintento.",
+      "status": "PASS",
+      "layer": "Cliente Dart real + Odoo real",
+      "section": "Cliente Dart contra Odoo real",
+      "apk": "FluPos normal 1.0.55/1.0.56; cliente Dart real, sin APK en este caso",
+      "steps": "Ejecutar la fase core del comprobador; Una venta pagada; mismos importes, fecha, cliente, líneas, caja, sesión y métodos que el cliente.",
+      "evidence": []
+    },
+    {
+      "id": "LIVE-core-V06-descuento",
+      "expected": "Una venta pagada; mismos importes, fecha, cliente, líneas, caja, sesión y métodos que el cliente.",
+      "actual": "Pedido 7 260-1-000007; total 9000.0; impuesto 0.0; cambio 0.0; UUID único tras reintento.",
+      "status": "PASS",
+      "layer": "Cliente Dart real + Odoo real",
+      "section": "Cliente Dart contra Odoo real",
+      "apk": "FluPos normal 1.0.55/1.0.56; cliente Dart real, sin APK en este caso",
+      "steps": "Ejecutar la fase core del comprobador; Una venta pagada; mismos importes, fecha, cliente, líneas, caja, sesión y métodos que el cliente.",
+      "evidence": []
+    },
+    {
+      "id": "LIVE-core-H01",
+      "expected": "El historial de otra caja no incluye pedidos de la primera.",
+      "actual": "Historial de caja B sin UUID de las ventas de caja A.",
+      "status": "PASS",
+      "layer": "Cliente Dart real + Odoo real",
+      "section": "Cliente Dart contra Odoo real",
+      "apk": "FluPos normal 1.0.55/1.0.56; cliente Dart real, sin APK en este caso",
+      "steps": "Ejecutar la fase core del comprobador; El historial de otra caja no incluye pedidos de la primera.",
+      "evidence": []
+    },
+    {
+      "id": "LIVE-core-H02",
+      "expected": "Abrir dos veces un recibo no crea ventas y conserva la identificación del cliente.",
+      "actual": "Recibo consultado dos veces; sin pedidos nuevos; documento 1234567890 presente.",
+      "status": "PASS",
+      "layer": "Cliente Dart real + Odoo real",
+      "section": "Cliente Dart contra Odoo real",
+      "apk": "FluPos normal 1.0.55/1.0.56; cliente Dart real, sin APK en este caso",
+      "steps": "Ejecutar la fase core del comprobador; Abrir dos veces un recibo no crea ventas y conserva la identificación del cliente.",
+      "evidence": []
+    },
+    {
+      "id": "LIVE-core-H03",
+      "expected": "Devolución parcial en efectivo, con límites de unidades y sin duplicados.",
+      "actual": "Devolución 8 de una unidad por COP 5000; cuatro unidades rechazadas; reenvío idempotente.",
+      "status": "PASS",
+      "layer": "Cliente Dart real + Odoo real",
+      "section": "Cliente Dart contra Odoo real",
+      "apk": "FluPos normal 1.0.55/1.0.56; cliente Dart real, sin APK en este caso",
+      "steps": "Ejecutar la fase core del comprobador; Devolución parcial en efectivo, con límites de unidades y sin duplicados.",
+      "evidence": []
+    },
+    {
+      "id": "LIVE-core-H04",
+      "expected": "Devoluciones de pagos digitales requieren gestión en Odoo.",
+      "actual": "Gestiona los pagos digitales o mixtos desde Odoo.",
+      "status": "PASS",
+      "layer": "Cliente Dart real + Odoo real",
+      "section": "Cliente Dart contra Odoo real",
+      "apk": "FluPos normal 1.0.55/1.0.56; cliente Dart real, sin APK en este caso",
+      "steps": "Ejecutar la fase core del comprobador; Devoluciones de pagos digitales requieren gestión en Odoo.",
+      "evidence": []
+    },
+    {
+      "id": "LIVE-access-A01",
+      "expected": "El cajero puede vender, sin cambiar precios restringidos.",
+      "actual": "Cajero real: venta permitida, cambio de precio/tarifa/descuento no permitido.",
+      "status": "PASS",
+      "layer": "Cliente Dart real + Odoo real",
+      "section": "Cliente Dart contra Odoo real",
+      "apk": "FluPos normal 1.0.55/1.0.56; cliente Dart real, sin APK en este caso",
+      "steps": "Ejecutar la fase access del comprobador; El cajero puede vender, sin cambiar precios restringidos.",
+      "evidence": []
+    },
+    {
+      "id": "LIVE-access-A02",
+      "expected": "El servidor bloquea un precio manual enviado directamente por un cajero.",
+      "actual": "HTTP 403; no se creó el UUID rechazado.",
+      "status": "PASS",
+      "layer": "Cliente Dart real + Odoo real",
+      "section": "Cliente Dart contra Odoo real",
+      "apk": "FluPos normal 1.0.55/1.0.56; cliente Dart real, sin APK en este caso",
+      "steps": "Ejecutar la fase access del comprobador; El servidor bloquea un precio manual enviado directamente por un cajero.",
+      "evidence": []
+    },
+    {
+      "id": "LIVE-access-A03",
+      "expected": "La app bloquea descuentos de un cajero sin rol avanzado.",
+      "actual": "Cliente real rechaza el descuento antes de sincronizar; UUID inexistente.",
+      "status": "PASS",
+      "layer": "Cliente Dart real + Odoo real",
+      "section": "Cliente Dart contra Odoo real",
+      "apk": "FluPos normal 1.0.55/1.0.56; cliente Dart real, sin APK en este caso",
+      "steps": "Ejecutar la fase access del comprobador; La app bloquea descuentos de un cajero sin rol avanzado.",
+      "evidence": []
+    },
+    {
+      "id": "LIVE-access-A04",
+      "expected": "Un usuario de empresa A no puede leer productos de empresa B ni eventos directamente.",
+      "actual": "Reglas multiempresa y ACL de eventos devuelven HTTP 403.",
+      "status": "PASS",
+      "layer": "Cliente Dart real + Odoo real",
+      "section": "Cliente Dart contra Odoo real",
+      "apk": "FluPos normal 1.0.55/1.0.56; cliente Dart real, sin APK en este caso",
+      "steps": "Ejecutar la fase access del comprobador; Un usuario de empresa A no puede leer productos de empresa B ni eventos directamente.",
+      "evidence": []
+    },
+    {
+      "id": "LIVE-access-A05",
+      "expected": "El administrador aplica la tarifa autorizada con importes iguales en Odoo.",
+      "actual": "Tarifa mayorista: 2 × COP 4500 = COP 9000, tarifa conservada en Odoo.",
+      "status": "PASS",
+      "layer": "Cliente Dart real + Odoo real",
+      "section": "Cliente Dart contra Odoo real",
+      "apk": "FluPos normal 1.0.55/1.0.56; cliente Dart real, sin APK en este caso",
+      "steps": "Ejecutar la fase access del comprobador; El administrador aplica la tarifa autorizada con importes iguales en Odoo.",
+      "evidence": []
+    },
+    {
+      "id": "LIVE-access-A06",
+      "expected": "Los avisos despiertan la consulta y recuperan cambios acumulados tras desconexión.",
+      "actual": "Long polling despierta por nombre/precio; recarga incremental correcta; cursor recupera cambio posterior.",
+      "status": "PASS",
+      "layer": "Cliente Dart real + Odoo real",
+      "section": "Cliente Dart contra Odoo real",
+      "apk": "FluPos normal 1.0.55/1.0.56; cliente Dart real, sin APK en este caso",
+      "steps": "Ejecutar la fase access del comprobador; Los avisos despiertan la consulta y recuperan cambios acumulados tras desconexión.",
+      "evidence": []
+    },
+    {
+      "id": "LIVE-access-A07",
+      "expected": "Los avisos no filtran productos de otra empresa al cajero.",
+      "actual": "Cambio privado de empresa B filtrado de los IDs visibles por empresa A.",
+      "status": "PASS",
+      "layer": "Cliente Dart real + Odoo real",
+      "section": "Cliente Dart contra Odoo real",
+      "apk": "FluPos normal 1.0.55/1.0.56; cliente Dart real, sin APK en este caso",
+      "steps": "Ejecutar la fase access del comprobador; Los avisos no filtran productos de otra empresa al cajero.",
+      "evidence": []
+    },
+    {
+      "id": "LIVE-sessions-S01",
+      "expected": "Cerrar la sesión rechaza ventas nuevas sin trasladarlas a otra sesión.",
+      "actual": "Sesión 4 cerrada; dos UUID conservados localmente y ausentes del servidor.",
+      "status": "PASS",
+      "layer": "Cliente Dart real + Odoo real",
+      "section": "Cliente Dart contra Odoo real",
+      "apk": "FluPos normal 1.0.55/1.0.56; cliente Dart real, sin APK en este caso",
+      "steps": "Ejecutar la fase sessions del comprobador; Cerrar la sesión rechaza ventas nuevas sin trasladarlas a otra sesión.",
+      "evidence": []
+    },
+    {
+      "id": "LIVE-sessions-S02",
+      "expected": "Abrir una caja nueva no reasigna silenciosamente los pedidos anteriores.",
+      "actual": "Sesión nueva 5 abierta; pedido anterior sigue sin sincronizar.",
+      "status": "PASS",
+      "layer": "Cliente Dart real + Odoo real",
+      "section": "Cliente Dart contra Odoo real",
+      "apk": "FluPos normal 1.0.55/1.0.56; cliente Dart real, sin APK en este caso",
+      "steps": "Ejecutar la fase sessions del comprobador; Abrir una caja nueva no reasigna silenciosamente los pedidos anteriores.",
+      "evidence": []
+    },
+    {
+      "id": "LIVE-sessions-S03",
+      "expected": "La conciliación autorizada cambia fecha/sesión y conserva la fecha original para auditoría.",
+      "actual": "UUID original, sesión 5 y fecha de conciliación en Odoo; fecha original conservada en el registro local.",
+      "status": "PASS",
+      "layer": "Cliente Dart real + Odoo real",
+      "section": "Cliente Dart contra Odoo real",
+      "apk": "FluPos normal 1.0.55/1.0.56; cliente Dart real, sin APK en este caso",
+      "steps": "Ejecutar la fase sessions del comprobador; La conciliación autorizada cambia fecha/sesión y conserva la fecha original para auditoría.",
+      "evidence": []
+    },
+    {
+      "id": "LIVE-sessions-S04",
+      "expected": "La venta conocida sin caja conserva su fecha solo el mismo día.",
+      "actual": "Venta sin caja conciliada con hora de compra; ejemplo de ayer rechazado por la regla de día local.",
+      "status": "PASS",
+      "layer": "Cliente Dart real + Odoo real",
+      "section": "Cliente Dart contra Odoo real",
+      "apk": "FluPos normal 1.0.55/1.0.56; cliente Dart real, sin APK en este caso",
+      "steps": "Ejecutar la fase sessions del comprobador; La venta conocida sin caja conserva su fecha solo el mismo día.",
+      "evidence": []
+    },
+    {
+      "id": "LIVE-sessions-S05",
+      "expected": "Caja incorrecta o cierre concurrente no permiten una venta en otra sesión.",
+      "actual": "Caja incorrecta rechazada; envío/cierre en paralelo termina con 0 venta en la sesión original y ninguna duplicada.",
+      "status": "PASS",
+      "layer": "Cliente Dart real + Odoo real",
+      "section": "Cliente Dart contra Odoo real",
+      "apk": "FluPos normal 1.0.55/1.0.56; cliente Dart real, sin APK en este caso",
+      "steps": "Ejecutar la fase sessions del comprobador; Caja incorrecta o cierre concurrente no permiten una venta en otra sesión.",
+      "evidence": []
+    },
+    {
+      "id": "LIVE-refund_guards-H06-1",
+      "expected": "Devoluciones facturadas, digitales y mixtas se gestionan en Odoo.",
+      "actual": "Pedido 1: Gestiona la devolución de este pedido en Odoo.",
+      "status": "PASS",
+      "layer": "Cliente Dart real + Odoo real",
+      "section": "Cliente Dart contra Odoo real",
+      "apk": "FluPos normal 1.0.55/1.0.56; cliente Dart real, sin APK en este caso",
+      "steps": "Ejecutar la fase refund_guards del comprobador; Devoluciones facturadas, digitales y mixtas se gestionan en Odoo.",
+      "evidence": []
+    },
+    {
+      "id": "LIVE-refund_guards-H06-4",
+      "expected": "Devoluciones facturadas, digitales y mixtas se gestionan en Odoo.",
+      "actual": "Pedido 4: Gestiona los pagos digitales o mixtos desde Odoo.",
+      "status": "PASS",
+      "layer": "Cliente Dart real + Odoo real",
+      "section": "Cliente Dart contra Odoo real",
+      "apk": "FluPos normal 1.0.55/1.0.56; cliente Dart real, sin APK en este caso",
+      "steps": "Ejecutar la fase refund_guards del comprobador; Devoluciones facturadas, digitales y mixtas se gestionan en Odoo.",
+      "evidence": []
+    },
+    {
+      "id": "LIVE-refund_guards-H06-5",
+      "expected": "Devoluciones facturadas, digitales y mixtas se gestionan en Odoo.",
+      "actual": "Pedido 5: Gestiona los pagos digitales o mixtos desde Odoo.",
+      "status": "PASS",
+      "layer": "Cliente Dart real + Odoo real",
+      "section": "Cliente Dart contra Odoo real",
+      "apk": "FluPos normal 1.0.55/1.0.56; cliente Dart real, sin APK en este caso",
+      "steps": "Ejecutar la fase refund_guards del comprobador; Devoluciones facturadas, digitales y mixtas se gestionan en Odoo.",
+      "evidence": []
+    }
+  ],
+  "apk_sha256": "80a3c7a2b8036704b4a3bf2a92a01c1f19589747a9ed740907f8a7f38a782cca",
+  "guard_zip_sha256": "07d146a796d37eed05e42fbeb870a1db6143ee3763ce8109d880a5130c434abf",
+  "limitations": [
+    "La impresión Bluetooth física fue confirmada previamente por el usuario. No la ejecutó el agente durante este ensayo; modelo/ancho no documentados.",
+    "Lectura nativa de cámara virtual comprobada con QR y Code128; EAN y Code128 físicos, sonido audible y vibración física no certificados en este ensayo.",
+    "No se probaron terminales de pago ni facturación electrónica DIAN. Banco manual registra pagos recibidos externamente.",
+    "No hay repositorio remoto ni canal público de distribución del APK configurados. No se registró ni publicó en Odoo Apps."
+  ]
+}

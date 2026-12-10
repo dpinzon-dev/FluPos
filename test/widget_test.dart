@@ -3,6 +3,8 @@ import 'package:flu_pos/presentation/checkout/numeric_keypad.dart';
 import 'package:flu_pos/presentation/checkout/payment_page.dart';
 import 'package:flu_pos/presentation/checkout/receipt_page.dart';
 import 'package:flu_pos/domain/pos.dart';
+import 'dart:convert';
+
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:flu_pos/domain/currency_format.dart';
@@ -923,6 +925,77 @@ void main() {
       expect(notice, findsNothing);
     },
   );
+
+  for (final failure in ['bluetooth_permission', 'print_error']) {
+    testWidgets(
+      'un fallo de impresión $failure conserva la venta y permite reintentar',
+      (tester) async {
+        const channel = MethodChannel('flupos/device');
+        final messenger =
+            TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger;
+        var failing = true;
+        var attempts = 0;
+        messenger.setMockMethodCallHandler(channel, (call) async {
+          if (call.method == 'printDirect') {
+            attempts++;
+            if (failing) throw PlatformException(code: failure);
+          }
+          return null;
+        });
+        addTearDown(() => messenger.setMockMethodCallHandler(channel, null));
+        final order = paidOrder(
+          catalog: fixture,
+          quote: fixture.quote({10: 1}, time),
+          method: fixture.methods.first,
+          time: time,
+          uuid: () => 'print-failure-order',
+        )..['receipt_local_code'] = 'LOCAL-PRINT-1';
+        final saved = jsonEncode(order);
+        await tester.binding.setSurfaceSize(const Size(800, 1400));
+        addTearDown(() => tester.binding.setSurfaceSize(null));
+        await tester.pumpWidget(
+          MaterialApp(
+            locale: const Locale('es'),
+            supportedLocales: const [Locale('es')],
+            localizationsDelegates: GlobalMaterialLocalizations.delegates,
+            home: ReceiptPage(
+              catalog: Catalog({
+                ...fixture.data,
+                'name': 'Caja de prueba',
+                'receipt_company': {'name': 'Tienda de prueba'},
+              }),
+              order: order,
+              printer: const {'direct': true, 'address': '00:11:22:33:44:55'},
+            ),
+          ),
+        );
+        await tester.tap(find.text('Imprimir recibo'));
+        await tester.pump();
+        await tester.pump(const Duration(milliseconds: 300));
+        expect(attempts, 1);
+        expect(jsonEncode(order), saved);
+        expect(
+          find.text(
+            failure == 'bluetooth_permission'
+                ? 'Permite el acceso a dispositivos cercanos.'
+                : 'No se pudo enviar el recibo a la impresora Bluetooth.',
+          ),
+          findsOneWidget,
+        );
+        expect(find.text('Imprimir recibo'), findsOneWidget);
+        expect(tester.takeException(), isNull);
+        await tester.pump(const Duration(seconds: 4));
+        failing = false;
+        await tester.tap(find.text('Imprimir recibo'));
+        await tester.pump();
+        await tester.pump(const Duration(milliseconds: 300));
+        expect(attempts, 2);
+        expect(jsonEncode(order), saved);
+        expect(find.text('Recibo enviado a la impresora.'), findsOneWidget);
+        await tester.pump(const Duration(seconds: 4));
+      },
+    );
+  }
 
   test(
     'el envío conserva caja y fecha y no reintenta una sesión cerrada',

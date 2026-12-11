@@ -128,10 +128,10 @@ El proyecto se ofrece **sin soporte oficial, asistencia personalizada ni comprom
 
 | Recurso | URL |
 | --- | --- |
-| Repositorio de la app | **Por añadir** <!-- APP_REPOSITORY_URL --> |
+| Repositorio de la app | [dpinzon-dev/FluPos](https://github.com/dpinzon-dev/FluPos) |
 | Repositorio Session Guard | **Por añadir** <!-- GUARD_REPOSITORY_URL --> |
-| APK y versiones | **Por añadir** <!-- RELEASES_URL --> |
-| Incidencias y contribuciones | **Por añadir** <!-- ISSUES_URL --> |
+| APK y versiones | [Versiones](https://github.com/dpinzon-dev/FluPos/releases) — publicación del APK pendiente |
+| Incidencias y contribuciones | [Issues](https://github.com/dpinzon-dev/FluPos/issues) |
 
 ## Licencia
 

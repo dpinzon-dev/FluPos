@@ -113,6 +113,11 @@ Los idiomas adicionales se incorporan mediante `appLanguages` y las traducciones
 
 Validación: [historial de pruebas](TESTING.md), [aceptación real](docs/QA_ACCEPTANCE.md), [informe Odoo Apps](docs/qa/odoo_apps_2026-12-10.md) y [mediciones de arranque](tool/STARTUP_BENCHMARK.md). Los documentos técnicos están en inglés y describen sus revisiones históricas.
 
+## Créditos
+
+Autor original y creador del proyecto: **Diego Alexander Pinzon Camargo**.
+Los avisos de autoría y licencia se incluyen en [NOTICE](NOTICE).
+
 ## Contribuciones y soporte
 
 Se permiten modificaciones, mejoras y contribuciones de la comunidad al código propio del proyecto bajo **AGPL-3.0-only**. Las contribuciones y los derivados redistribuidos deben conservar esa licencia y sus obligaciones de entrega del código fuente correspondiente. Las versiones modificadas ofrecidas por red deben proporcionar las fuentes según la sección 13. Los componentes de terceros conservan sus propias licencias.

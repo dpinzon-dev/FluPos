@@ -113,6 +113,11 @@ Additional languages require entries in `appLanguages` and translations in `lib/
 
 Validation: [test history](TESTING.md), [live acceptance instructions](docs/QA_ACCEPTANCE.md), [Odoo Apps acceptance report](docs/qa/odoo_apps_2026-12-10.md), and [startup measurements](tool/STARTUP_BENCHMARK.md). Historical measurements and acceptance results are specific to their recorded revisions and documented scope.
 
+## Credits
+
+Original author and project creator: **Diego Alexander Pinzon Camargo**.
+Copyright and license notices are provided in [NOTICE](NOTICE).
+
 ## Contributions and support
 
 Modifications, improvements and community contributions to the original project code are permitted under **AGPL-3.0-only**. Contributions and redistributed derivatives must retain that license and its corresponding-source obligations. Modified versions offered for network interaction must provide the corresponding source as required by section 13. Third-party components retain their own licenses.

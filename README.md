@@ -4,6 +4,12 @@
 
 **An Android point of sale for Odoo 19, built with Flutter.** FluPos combines product browsing, barcode scanning, payments and a local catalogue for interrupted connections.
 
+## Download
+
+**[Download FluPos 1.0.56 for Android](https://github.com/dpinzon-dev/FluPos/releases/download/v1.0.56/FluPos-1.0.56.apk)**
+
+The [release page](https://github.com/dpinzon-dev/FluPos/releases/tag/v1.0.56) includes the signed APK, corresponding source, license notices and SHA-256 checksums. Odoo 19 Point of Sale and the separate `flu_pos_session_guard` server addon are required.
+
 ## Application preview
 
 These are real screenshots of the FluPos Android app, using an English demonstration catalogue. Product illustrations and customer details are demo data.
@@ -129,8 +135,8 @@ The project is provided **without official support, personalized assistance or a
 | Resource | URL |
 | --- | --- |
 | App repository | [dpinzon-dev/FluPos](https://github.com/dpinzon-dev/FluPos) |
-| Session Guard repository | **To be added** <!-- GUARD_REPOSITORY_URL --> |
-| APK / releases | [Releases](https://github.com/dpinzon-dev/FluPos/releases) — APK publication pending |
+| Server addon repository | [dpinzon-dev/FluPos-Mobile-App](https://github.com/dpinzon-dev/FluPos-Mobile-App/tree/19.0) |
+| APK / releases | [FluPos 1.0.56](https://github.com/dpinzon-dev/FluPos/releases/tag/v1.0.56) |
 | Bug reports / contributions | [Issues](https://github.com/dpinzon-dev/FluPos/issues) |
 
 ## License

@@ -6,9 +6,9 @@
 
 ## Descarga
 
-**[Descargar FluPos 1.0.56 para Android](https://github.com/dpinzon-dev/FluPos/releases/download/v1.0.56/FluPos-1.0.56.apk)**
+**[Descargar FluPos 1.0.57 para Android](https://github.com/dpinzon-dev/FluPos/releases/download/v1.0.57/FluPos-1.0.57.apk)**
 
-La [página de la versión](https://github.com/dpinzon-dev/FluPos/releases/tag/v1.0.56) incluye el APK firmado, las fuentes correspondientes, los avisos de licencia y los checksums SHA-256. Se requieren Punto de Venta de Odoo 19 y el módulo servidor independiente `flu_pos_session_guard`.
+La [página de la versión](https://github.com/dpinzon-dev/FluPos/releases/tag/v1.0.57) incluye el APK firmado, las fuentes correspondientes, los avisos de licencia y los checksums SHA-256. Se requieren Punto de Venta de Odoo 19 y el módulo servidor independiente `flu_pos_session_guard`.
 
 ## Así se ve
 
@@ -136,7 +136,7 @@ El proyecto se ofrece **sin soporte oficial, asistencia personalizada ni comprom
 | --- | --- |
 | Repositorio de la app | [dpinzon-dev/FluPos](https://github.com/dpinzon-dev/FluPos) |
 | Repositorio del módulo servidor | [dpinzon-dev/FluPos-Mobile-App](https://github.com/dpinzon-dev/FluPos-Mobile-App/tree/19.0) |
-| APK y versiones | [FluPos 1.0.56](https://github.com/dpinzon-dev/FluPos/releases/tag/v1.0.56) |
+| APK y versiones | [FluPos 1.0.57](https://github.com/dpinzon-dev/FluPos/releases/tag/v1.0.57) |
 | Incidencias y contribuciones | [Issues](https://github.com/dpinzon-dev/FluPos/issues) |
 
 ## Licencia

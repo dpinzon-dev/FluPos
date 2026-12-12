@@ -6,9 +6,9 @@
 
 ## Download
 
-**[Download FluPos 1.0.56 for Android](https://github.com/dpinzon-dev/FluPos/releases/download/v1.0.56/FluPos-1.0.56.apk)**
+**[Download FluPos 1.0.57 for Android](https://github.com/dpinzon-dev/FluPos/releases/download/v1.0.57/FluPos-1.0.57.apk)**
 
-The [release page](https://github.com/dpinzon-dev/FluPos/releases/tag/v1.0.56) includes the signed APK, corresponding source, license notices and SHA-256 checksums. Odoo 19 Point of Sale and the separate `flu_pos_session_guard` server addon are required.
+The [release page](https://github.com/dpinzon-dev/FluPos/releases/tag/v1.0.57) includes the signed APK, corresponding source, license notices and SHA-256 checksums. Odoo 19 Point of Sale and the separate `flu_pos_session_guard` server addon are required.
 
 ## Application preview
 
@@ -136,7 +136,7 @@ The project is provided **without official support, personalized assistance or a
 | --- | --- |
 | App repository | [dpinzon-dev/FluPos](https://github.com/dpinzon-dev/FluPos) |
 | Server addon repository | [dpinzon-dev/FluPos-Mobile-App](https://github.com/dpinzon-dev/FluPos-Mobile-App/tree/19.0) |
-| APK / releases | [FluPos 1.0.56](https://github.com/dpinzon-dev/FluPos/releases/tag/v1.0.56) |
+| APK / releases | [FluPos 1.0.57](https://github.com/dpinzon-dev/FluPos/releases/tag/v1.0.57) |
 | Bug reports / contributions | [Issues](https://github.com/dpinzon-dev/FluPos/issues) |
 
 ## License

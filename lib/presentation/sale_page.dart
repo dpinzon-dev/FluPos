@@ -263,7 +263,7 @@ class _SalePageState extends State<SalePage> {
                 snapshot.scaleUnitPrice(product, manualPrice: discountedPrice),
                 priceIncrement,
               )
-            : roundTo(value, increment);
+            : roundQuantity(value, increment);
       }
 
       final initial = current == null || adding

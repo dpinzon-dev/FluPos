@@ -196,8 +196,15 @@ class _ReceiptPageState extends State<ReceiptPage> {
   List<List<String>> items(BuildContext context) => [
     for (final command in order['lines'] as List)
       [
-        catalog.formatInput(
-          command[2]['qty'].toString().replaceFirst(RegExp(r'\.0$'), ''),
+        catalog.formatQuantity(
+          number(command[2]['qty']),
+          product: catalog.products
+              .where(
+                (product) =>
+                    product['id'] == relation(command[2]['product_id']) ||
+                    product['id'] == command[2]['product_id'],
+              )
+              .firstOrNull,
         ),
         command[2]['full_product_name'] as String,
         money(number(command[2]['price_subtotal_incl'])),

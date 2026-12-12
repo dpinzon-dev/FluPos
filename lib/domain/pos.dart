@@ -5,6 +5,24 @@ typedef PosRecord = Map<String, dynamic>;
 int? relation(Object? value) => value is List ? value.first as int : null;
 List<int> ids(Object? value) => (value as List).cast<int>();
 double number(Object? value) => value is num ? value.toDouble() : 0;
+// Odoo 19 exposes Product Unit precision through uom.rounding.
+int quantityDecimalPlaces(num? step) {
+  if (step == null || !step.isFinite || step <= 0) return 6;
+  final decimal = step.toStringAsFixed(12).replaceFirst(RegExp(r'0+$'), '');
+  return decimal.split('.').last.length;
+}
+
+String quantityText(num value, {num? step}) {
+  final fixed = value.toStringAsFixed(quantityDecimalPlaces(step));
+  final text = fixed.contains('.')
+      ? fixed.replaceFirst(RegExp(r'\.?0+$'), '')
+      : fixed;
+  return text == '-0' ? '0' : text;
+}
+
+double roundQuantity(double value, double step) =>
+    double.parse(quantityText(roundTo(value, step), step: step));
+
 List<PosRecord> rows(Object? value) => (value as List).cast<PosRecord>();
 String odooDate(DateTime time) =>
     time.toUtc().toIso8601String().substring(0, 19).replaceFirst('T', ' ');
@@ -56,6 +74,9 @@ class Catalog {
 
   CurrencyFormat get currencyFormat => CurrencyFormat.forCode(currency);
   String formatInput(String input) => const CurrencyFormat().format(input);
+
+  String formatQuantity(num value, {PosRecord? product}) =>
+      formatInput(quantityText(value, step: product?['uom_rounding'] as num?));
 
   String money(num value, {bool symbol = false}) {
     final mark = symbol ? data['symbol'] as String? ?? currency : currency;
@@ -502,7 +523,7 @@ double weightForPrice(double price, double unitPrice, double increment) {
   if (!price.isFinite || !unitPrice.isFinite || price <= 0 || unitPrice <= 0) {
     throw const FormatException('Ingresa un precio mayor que cero.');
   }
-  final weight = roundTo(price / unitPrice, increment);
+  final weight = roundQuantity(price / unitPrice, increment);
   return weight < increment ? increment : weight;
 }
 

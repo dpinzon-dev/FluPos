@@ -829,7 +829,9 @@ class _SalePageState extends State<SalePage> {
               Expanded(
                 child: TextField(
                   controller: searchController,
-                  onChanged: (_) => setState(() {}),
+                  onChanged: (value) => setState(() {
+                    if (value.trim().isNotEmpty) category = null;
+                  }),
                   decoration: InputDecoration(
                     labelText: context.tr(
                       'Buscar por nombre, referencia o código',
@@ -869,6 +871,7 @@ class _SalePageState extends State<SalePage> {
                             overflow: TextOverflow.ellipsis,
                           ),
                           onPressed: () => setState(() {
+                            category = null;
                             searchController.value = TextEditingValue(
                               text: suggestion.query,
                               selection: TextSelection.collapsed(

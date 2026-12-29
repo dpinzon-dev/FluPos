@@ -1792,6 +1792,7 @@ class Register extends ChangeNotifier {
           !current.data.containsKey('receipt_customer_fields_version') ||
           !current.data.containsKey('pricelist_rules') ||
           !current.data.containsKey('category_images_version') ||
+          current.data['product_image_color_version'] != 1 ||
           current.data['catalog_order_version'] != 2 ||
           catalogEvent?['full'] == true ||
           (activeSession != null &&

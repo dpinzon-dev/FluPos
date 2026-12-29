@@ -73,6 +73,7 @@ class Odoo {
   bool _closed = false;
   void Function()? onSignInRequired;
   final _http = HttpClient()..connectionTimeout = const Duration(seconds: 6);
+  final _productImageFields = <int, Future<List<String>>>{};
 
   Future<dynamic> call(
     String model,
@@ -763,50 +764,78 @@ class Odoo {
     List<int> available, {
     List<int>? changed,
     String? barcode,
-  }) => search(
-    'product.product',
-    [
-      'display_name',
-      'name',
-      'pos_sequence',
-      'is_favorite',
-      'lst_price',
-      'standard_price',
-      'taxes_id',
-      'pos_categ_ids',
-      'tracking',
-      'to_weight',
-      'uom_id',
-      'type',
-      'product_tmpl_id',
-      'categ_id',
-      'default_code',
-      'barcode',
-      'attribute_line_ids',
-      if (barcode == null) 'image_128',
-      'is_storable',
-    ],
-    domain: [
-      if (barcode == null)
-        ['available_in_pos', '=', true]
-      else ...[
-        ['active', '=', true],
-        ['barcode', '=', barcode],
-      ],
-      ['sale_ok', '=', true],
+  }) async {
+    final optionalFields = await _productImageFields.putIfAbsent(
+      company,
+      () async {
+        try {
+          final available = await call('product.product', 'fields_get', {
+            'allfields': ['color_hex'],
+            'attributes': ['type'],
+            'context': {
+              'allowed_company_ids': [company],
+            },
+          });
+          if (available is Map &&
+              available['color_hex'] is Map &&
+              available['color_hex']['type'] == 'char') {
+            return ['color_hex'];
+          }
+        } on OdooSignInRequired {
+          rethrow;
+        } on OdooError {
+          // Optional styling must not require installing a server addon or
+          // granting cashiers access to its configuration.
+        }
+        return <String>[];
+      },
+    );
+    return search(
+      'product.product',
       [
-        'company_id',
-        'in',
-        [false, company],
+        'display_name',
+        'name',
+        'pos_sequence',
+        'is_favorite',
+        'lst_price',
+        'standard_price',
+        'taxes_id',
+        'pos_categ_ids',
+        'tracking',
+        'to_weight',
+        'uom_id',
+        'type',
+        'product_tmpl_id',
+        'categ_id',
+        'default_code',
+        'barcode',
+        'attribute_line_ids',
+        if (barcode == null) 'image_128',
+        ...optionalFields,
+        'is_storable',
       ],
-      if (barcode == null && available.isNotEmpty)
-        ['pos_categ_ids', 'child_of', available],
-      if (changed != null) ['id', 'in', changed],
-    ],
-    context: {
-      'allowed_company_ids': [company],
-    },
-  );
+      domain: [
+        if (barcode == null)
+          ['available_in_pos', '=', true]
+        else ...[
+          ['active', '=', true],
+          ['barcode', '=', barcode],
+        ],
+        ['sale_ok', '=', true],
+        [
+          'company_id',
+          'in',
+          [false, company],
+        ],
+        if (barcode == null && available.isNotEmpty)
+          ['pos_categ_ids', 'child_of', available],
+        if (changed != null) ['id', 'in', changed],
+      ],
+      context: {
+        'allowed_company_ids': [company],
+      },
+    );
+  }
 
   Future<PosRecord?> productByBarcode(Catalog current, String barcode) async {
     final company = current.company;
@@ -930,6 +959,7 @@ class Odoo {
   }
 
   Future<Catalog> catalog(int configId) async {
+    _productImageFields.clear();
     final config = await read('pos.config', configId, [
       'name',
       'current_session_id',
@@ -1128,6 +1158,7 @@ class Odoo {
       'product_category_paths': rows(results[7]),
       'categories': results[3],
       'category_images_version': 1,
+      'product_image_color_version': 1,
       'receipt_customer_fields_version': 1,
       'customers': results[4],
       'methods': methods,

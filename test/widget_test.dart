@@ -158,6 +158,7 @@ class BarcodeOdoo extends Odoo {
     PosRecord args, {
     Duration responseTimeout = const Duration(seconds: 12),
   }) async {
+    if (model == 'product.product' && method == 'fields_get') return {};
     if (model == 'product.product' && method == 'search_read') {
       searchArgs = args;
       return products;
@@ -1502,7 +1503,7 @@ void main() {
     expect(
       tester.getTopLeft(find.text('Stock 20').first).dy,
       lessThan(
-        tester.getTopLeft(find.byIcon(Icons.inventory_2_outlined).first).dy,
+        tester.getTopLeft(find.byType(ProductImagePlaceholder).first).dy,
       ),
     );
   });

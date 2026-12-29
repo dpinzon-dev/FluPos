@@ -1018,6 +1018,8 @@ class _SalePageState extends State<SalePage> {
     }
     final stock = product['qty_available'];
     return ProductTile(
+      productId: id,
+      colorHex: product['color_hex'],
       name: product['display_name'] as String,
       image: product['image_128'],
       price: price,
@@ -1644,7 +1646,12 @@ class _SalePageState extends State<SalePage> {
                     borderRadius: BorderRadius.circular(8),
                     child: SizedBox.square(
                       dimension: 64,
-                      child: productImage(product['image_128']),
+                      child: productImage(
+                        product['image_128'],
+                        name: product['display_name'] as String,
+                        productId: product['id'] as int,
+                        colorHex: product['color_hex'],
+                      ),
                     ),
                   ),
                 ),

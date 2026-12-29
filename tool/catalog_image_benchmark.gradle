@@ -1,0 +1,10 @@
+// Benchmark data must never share an Android package with either production app.
+gradle.beforeProject { project ->
+    project.pluginManager.withPlugin('com.android.application') {
+        project.extensions.getByName('androidComponents').finalizeDsl { android ->
+            android.defaultConfig.applicationId = 'com.flupos.imagebench'
+            android.defaultConfig.versionCode = 1
+            android.defaultConfig.versionName = 'image-bench'
+        }
+    }
+}

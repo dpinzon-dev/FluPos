@@ -7,13 +7,103 @@ import 'cached_product_image.dart';
 bool hasProductImage(Object? image) =>
     catalogImageKey(image) != null || (image is String && image.isNotEmpty);
 
+const _placeholderColors = [
+  Color(0xFFB76D91),
+  Color(0xFF6A9DC5),
+  Color(0xFF64A594),
+  Color(0xFFD6AF63),
+  Color(0xFF9981B5),
+  Color(0xFFD08477),
+  Color(0xFF7EA365),
+  Color(0xFF6A9EAB),
+];
+
+Color productPlaceholderColor(String name, {int? productId, Object? colorHex}) {
+  if (colorHex is String && RegExp(r'^#[0-9a-fA-F]{6}$').hasMatch(colorHex)) {
+    return Color(0xFF000000 | int.parse(colorHex.substring(1), radix: 16));
+  }
+  // A repeatable pseudo-random assignment, independent of frames and restarts.
+  var seed = productId ?? 0;
+  if (productId == null) {
+    for (final code in name.trim().toLowerCase().codeUnits) {
+      seed = ((seed * 31) + code) & 0x7FFFFFFF;
+    }
+  }
+  final index =
+      ((seed * 1103515245 + 12345) & 0x7FFFFFFF) % _placeholderColors.length;
+  return _placeholderColors[index];
+}
+
+class ProductImagePlaceholder extends StatelessWidget {
+  const ProductImagePlaceholder({
+    super.key,
+    required this.name,
+    this.productId,
+    this.colorHex,
+  });
+
+  final String name;
+  final int? productId;
+  final Object? colorHex;
+
+  @override
+  Widget build(BuildContext context) {
+    final background = productPlaceholderColor(
+      name,
+      productId: productId,
+      colorHex: colorHex,
+    );
+    final foreground = background.computeLuminance() > .179
+        ? Colors.black
+        : Colors.white;
+    return ExcludeSemantics(
+      child: ColoredBox(
+        color: background,
+        child: LayoutBuilder(
+          builder: (context, constraints) => Padding(
+            padding: const EdgeInsets.all(8),
+            child: Center(
+              child: RichText(
+                textScaler: MediaQuery.textScalerOf(context),
+                textAlign: TextAlign.center,
+                maxLines: 3,
+                overflow: TextOverflow.ellipsis,
+                text: TextSpan(
+                  text: name,
+                  style: TextStyle(
+                    color: foreground,
+                    fontSize: (constraints.biggest.shortestSide * .12).clamp(
+                      11,
+                      20,
+                    ),
+                    fontWeight: FontWeight.w700,
+                  ),
+                ),
+              ),
+            ),
+          ),
+        ),
+      ),
+    );
+  }
+}
+
 Widget productImage(
   Object? image, {
   bool showPlaceholder = true,
   bool priority = false,
+  String? name,
+  int? productId,
+  Object? colorHex,
 }) {
   final placeholder = showPlaceholder
-      ? const Center(child: Icon(Icons.inventory_2_outlined, size: 28))
+      ? name != null && name.trim().isNotEmpty
+            ? ProductImagePlaceholder(
+                name: name,
+                productId: productId,
+                colorHex: colorHex,
+              )
+            : const Center(child: Icon(Icons.inventory_2_outlined, size: 28))
       : const SizedBox.shrink();
   final key = catalogImageKey(image);
   if (key != null) {
@@ -29,6 +119,7 @@ Widget productImage(
       base64Decode(image),
       fit: BoxFit.cover,
       cacheWidth: 256,
+      frameBuilder: (_, child, frame, _) => frame == null ? placeholder : child,
       errorBuilder: (_, _, _) => placeholder,
     );
   } on FormatException {
@@ -46,6 +137,8 @@ class ProductTile extends StatelessWidget {
     required this.cartQuantity,
     required this.weighted,
     required this.onTap,
+    this.productId,
+    this.colorHex,
   });
 
   final String name;
@@ -55,6 +148,8 @@ class ProductTile extends StatelessWidget {
   final String? cartQuantity;
   final bool weighted;
   final VoidCallback? onTap;
+  final int? productId;
+  final Object? colorHex;
 
   @override
   Widget build(BuildContext context) {
@@ -123,7 +218,12 @@ class ProductTile extends StatelessWidget {
             Expanded(
               child: ColoredBox(
                 color: colors.surfaceContainerHighest,
-                child: productImage(image),
+                child: productImage(
+                  image,
+                  name: name,
+                  productId: productId,
+                  colorHex: colorHex,
+                ),
               ),
             ),
             Divider(height: 1, color: colors.outlineVariant),

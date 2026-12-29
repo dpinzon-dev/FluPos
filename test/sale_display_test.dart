@@ -2,6 +2,7 @@ import 'package:flu_pos/application/register.dart';
 import 'package:flu_pos/domain/pos.dart';
 import 'package:flu_pos/presentation/checkout/numeric_keypad.dart';
 import 'package:flu_pos/presentation/sale_page.dart';
+import 'package:flu_pos/presentation/catalog/product_tile_assets.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_localizations/flutter_localizations.dart';
 import 'package:flutter_test/flutter_test.dart';
@@ -121,10 +122,10 @@ void main() {
       expect(register.showCartImages, isFalse);
       expect(register.showCategoryImages, isFalse);
       await render();
-      expect(find.byIcon(Icons.inventory_2_outlined), findsNothing);
+      expect(find.byType(ProductImagePlaceholder), findsNothing);
       register.showCartImages = true;
       await render();
-      final image = find.byIcon(Icons.inventory_2_outlined);
+      final image = find.byType(ProductImagePlaceholder);
       final unit = find.text('Und. COP 1.000,00 × 2');
       final total = find.text('COP 2.000,00').first;
       expect(

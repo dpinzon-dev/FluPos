@@ -62,6 +62,8 @@ class _CachedProductImageState extends State<CachedProductImage> {
             snapshot.data!,
             fit: BoxFit.cover,
             cacheWidth: 256,
+            frameBuilder: (_, child, frame, _) =>
+                frame == null ? widget.placeholder : child,
             errorBuilder: (_, _, _) => widget.placeholder,
           ),
   );

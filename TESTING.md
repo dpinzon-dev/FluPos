@@ -2,6 +2,12 @@
 
 This document translates the historical test notes. Counts, timings, fixture names and limitations refer to the revisions recorded below. For the later clean-database run, see the [December Odoo Apps acceptance report](docs/qa/odoo_apps_2026-12-10.md).
 
+## Native image placeholders (1.0.59)
+
+185 automated tests and static analysis passed. Regression coverage includes readable server colours, repeatable fallback colours, using a card before its photograph loads, replacement by a decoded photograph, missing/offline images, optional Odoo-field discovery and permission handling. Existing category-icon priority tests also passed.
+
+The [release AOT image benchmark](tool/CATALOG_IMAGE_BENCHMARK.md) records 12 samples per variant and an additional runner cross-check. Named colour placeholders are available in the first catalogue frame. Photograph loading remained approximately 82 ms in the primary fixture, so this is a presentation improvement rather than a measured photograph-loading or application-startup speedup.
+
 ## Receipt information and scanner feedback
 
 In the LaBase test database, Odoo returned company fiscal fields and the customer linked to a historical order. Flutter tests check the company tax ID in print HTML and customer/company information sent to the Bluetooth channel.
